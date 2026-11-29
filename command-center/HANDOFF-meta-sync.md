@@ -15,7 +15,7 @@
 
 Wire the verified per-portfolio tokens into the existing Meta sync, then finish the second-review fixes. Do not rebuild stage 3 or repeat the Meta account setup.
 
-Repository: `C:\Users\Vedaant Priya\Work\oorvia\cash-os\oorvia-cash-os`.
+Repository: `C:\Users\Vedaant Priya\Work\apps\cash-os\oorvia-cash-os`.
 App: `command-center/`. Branch: `v2`. HEAD at handoff: `4059599` (`Command Center stage 2: Shopify sync`). Stage 1 and stage 2 are committed. Stage 3 and its review fixes remain modified/untracked in the working tree. Preserve those edits.
 
 This Codex session checked access and added credential placeholders; Vedaant supplied the new credentials. It did not wire token selection into the app, run a real sync/backfill, write to the live database, commit, push, or deploy. It also ran the local validation checks below while preparing this handoff.
@@ -80,7 +80,7 @@ Vitest emitted a non-fatal warning about future Vite native config loading of `v
 PowerShell dry-run example, after token wiring and test fixes:
 
 ```powershell
-Set-Location 'C:\Users\Vedaant Priya\Work\oorvia\cash-os\oorvia-cash-os\command-center'
+Set-Location 'C:\Users\Vedaant Priya\Work\apps\cash-os\oorvia-cash-os\command-center'
 $env:NODE_OPTIONS = '--conditions=react-server'
 & '.\node_modules\.bin\tsx.cmd' --env-file=.env.local scripts/meta-sync.ts --store all --dry-run
 ```
