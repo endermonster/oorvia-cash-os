@@ -2,6 +2,7 @@
  * Form input for /settings, checked before anything is written. Pure: FormData-like values in, a typed row or an
  * error message out. Money is typed in rupees and stored in integer paise.
  */
+import { addDays } from './dates'
 import type { ProductStage } from './types'
 
 export type Parsed<T> = { ok: true; value: T } | { ok: false; error: string }
@@ -47,6 +48,9 @@ export function parseBank(f: { get(k: string): Field }, today: string): Parsed<B
   return { ok: true, value: { amount_paise: amount, entered_on: date, note: text(f.get('note')).slice(0, 200) || null } }
 }
 
+/** A product's first cost starts here, before any order on record, so the orders it already took are costed too. */
+export const FIRST_COST_FROM = '2026-01-01'
+
 export type CogsInput = { store_id: string; sku: string; cogs_paise: number; effective_from: string }
 /** `products`: the (store, SKU) pairs that exist; a cost for anything else would fail the foreign key anyway. */
 export function parseCogs(f: { get(k: string): Field }, products: { storeId: string; sku: string }[]): Parsed<CogsInput> {
@@ -59,12 +63,21 @@ export function parseCogs(f: { get(k: string): Field }, products: { storeId: str
   return { ok: true, value: { store_id: store, sku, cogs_paise: cogs, effective_from: from } }
 }
 
-export type StageInput = { store_id: string; sku: string; stage: ProductStage }
-export function parseStage(f: { get(k: string): Field }, products: { storeId: string; sku: string }[]): Parsed<StageInput> {
+/** `live_since`: the ships-from date. Orders placed before it are tests. */
+export type StageInput = { store_id: string; sku: string; stage: ProductStage; live_since: string | null }
+/** `today`: IST, YYYY-MM-DD. */
+export function parseStage(f: { get(k: string): Field }, products: { storeId: string; sku: string; stage: ProductStage }[], today: string): Parsed<StageInput> {
   const store = text(f.get('store')), sku = text(f.get('sku')), stage = text(f.get('stage')) as ProductStage
-  if (!products.some((p) => p.storeId === store && p.sku === sku)) return fail('Unknown product')
+  const product = products.find((p) => p.storeId === store && p.sku === sku)
+  if (!product) return fail('Unknown product')
   if (!STAGES.includes(stage)) return fail('Unknown stage')
-  return { ok: true, value: { store_id: store, sku, stage } }
+  const typed = text(f.get('ships'))
+  let shipsFrom = typed === '' ? null : isoDate(typed)
+  if (typed !== '' && shipsFrom === null) return fail('“Ships from” must be a real date')
+  if (stage === 'live' && shipsFrom === null) return fail('A live product needs the date its orders start shipping')
+  // A test that ends without ever shipping: its orders so far, today's included, must stay tests.
+  if (shipsFrom === null && product.stage === 'testing' && stage !== 'testing') shipsFrom = addDays(today, 1)
+  return { ok: true, value: { store_id: store, sku, stage, live_since: shipsFrom } }
 }
 
 export type FixedCostInput = {

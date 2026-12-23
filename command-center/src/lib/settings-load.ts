@@ -8,6 +8,8 @@ type Num = number | string
 
 export type SettingsProduct = {
   storeId: string; sku: string; name: string; pricePaise: number; stage: ProductStage
+  /** Orders before this day are tests; null when no date is set. */
+  shipsFrom: string | null
   /** Oldest first. */
   costs: { cogsPaise: number; effectiveFrom: string }[]
 }
@@ -21,8 +23,8 @@ export type SettingsRun = { source: string; finishedAt: string; ok: boolean }
 export async function loadSettings() {
   const sb = supabase()
   const [products, costs, fixed, bank, runs, gst, capital] = await Promise.all([
-    selectAll<{ store_id: string; sku: string; name: string; price_paise: Num; stage: ProductStage }>(
-      () => sb.from('cc_products').select('store_id, sku, name, price_paise, stage').order('store_id').order('sku')),
+    selectAll<{ store_id: string; sku: string; name: string; price_paise: Num; stage: ProductStage; live_since: string | null }>(
+      () => sb.from('cc_products').select('store_id, sku, name, price_paise, stage, live_since').order('store_id').order('sku')),
     selectAll<{ store_id: string; sku: string; cogs_paise: Num; effective_from: string }>(
       () => sb.from('cc_cogs_history').select('store_id, sku, cogs_paise, effective_from').order('store_id').order('sku').order('effective_from')),
     selectAll<{ id: Num; store_id: string | null; name: string; amount_paise: Num; frequency: 'monthly' | 'quarterly' | 'one-time'; start_date: string; end_date: string | null; gst_inclusive: boolean; rcm: boolean; note: string | null }>(
@@ -49,7 +51,7 @@ export async function loadSettings() {
 
   return {
     products: products.map((p): SettingsProduct => ({
-      storeId: p.store_id, sku: p.sku, name: p.name, pricePaise: Number(p.price_paise), stage: p.stage,
+      storeId: p.store_id, sku: p.sku, name: p.name, pricePaise: Number(p.price_paise), stage: p.stage, shipsFrom: p.live_since,
       costs: costs.filter((c) => c.store_id === p.store_id && c.sku === p.sku).map((c) => ({ cogsPaise: Number(c.cogs_paise), effectiveFrom: c.effective_from })),
     })),
     fixedCosts: fixed.map((f): SettingsFixedCost => ({

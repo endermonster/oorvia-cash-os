@@ -4,7 +4,7 @@ import { breaksEven, noBreakevenText } from '@/lib/calculator'
 import { fmtX, inr, MIN_SAMPLE, pct, type Closed, type DeliveryRow, type Metrics, type Period, type Rate, type StoreStats } from '@/lib/metrics'
 import { href, type ViewState } from '@/lib/nav'
 import type { OrderDay, OrderPayment, ProductStage, StoreId } from '@/lib/types'
-import { codShareLabel, verdict } from './Home'
+import { codShareLabel, missingCostLead, verdict } from './Home'
 import { PaceChart } from './PaceChart'
 import { atBreakeven, nearBreakevenWord, RoasTrack } from './RoasTrack'
 import { Delta, Signed, StoreDot, tone } from './bits'
@@ -25,7 +25,7 @@ export function StoreView({ id, view, period, m, orders }: { id: StoreId; view: 
   const off = m.metaNotConnected(id)
   // Profit-affecting warnings first, so they survive the 3-line cut.
   const warnings = [
-    ...(s.ordersMissingCogs > 0 ? [`${s.ordersMissingCogs} ${s.ordersMissingCogs === 1 ? 'order has a line' : 'orders have a line'} with no cost on record: profit is overstated`] : []),
+    ...(s.ordersMissingCogs > 0 ? [`${s.ordersMissingCogs} ${s.ordersMissingCogs === 1 ? 'order has a line' : 'orders have a line'} with no cost on record: ${missingCostLead([s]).toLowerCase()}`] : []),
     ...(s.unmappedSpend > 0 ? [`${inr(s.unmappedSpend)} spend whose ad URL matches no product, check the handle`] : []),
     ...s.unknownSkus.map((sku) => `Orders for SKU ${sku} have no product set up: add it to see breakeven`),
     ...products.filter((p) => p.cogs === null).map((p) => `No cost on record for SKU ${p.sku}`),
@@ -99,7 +99,8 @@ export function StoreView({ id, view, period, m, orders }: { id: StoreId; view: 
           <p className="label">Profit (est.) · {period.short} · Estimate</p>
           <p className={`mt-1 text-[clamp(2.6rem,3.6vw,3.25rem)] font-bold leading-none tracking-[-0.035em] ${tone(s.contribution)}`}>{s.contribution > 0 ? '+' : ''}<Signed value={s.contribution} /></p>
           {s.contribution < 0 && <p className="mt-1 text-xs text-bad">loss this period</p>}
-          <p className="mt-1 text-sm text-ink-2">{s.orders} orders</p>
+          <p className="mt-1 text-sm text-ink-2">{s.orders} orders{s.testOrders > 0 && `, ${s.testOrders === s.orders ? 'all' : s.testOrders} tests earning ₹0`}</p>
+          {s.testOrders > 0 && <p className="mt-0.5 text-sm text-ink-3">{s.contributionIfShipped > 0 ? '+' : ''}{inr(s.contributionIfShipped)} had they shipped</p>}
         </div>
       </section>
 
@@ -157,7 +158,7 @@ function CallChip({ s, off }: { s: StoreStats; off: boolean }) {
     s.roas === null ? [off ? 'No data' : 'No ads', 'text-ink-2 ring-line-strong']
     : s.economics === null ? ['Add cost', 'text-warn ring-warn/40 bg-warn/10']
     // A store losing money this period never reads a calm Hold, even when its ROAS sits on the product breakeven.
-    : !breaksEven(s.economics) || s.zone === 'below' || s.contribution < 0 ? ['Cut or fix', 'text-bad ring-bad/45 bg-bad/12']
+    : !breaksEven(s.economics) || s.zone === 'below' || s.contributionIfShipped < 0 ? ['Cut or fix', 'text-bad ring-bad/45 bg-bad/12']
     : s.zone === 'profit' ? ['Scale', 'text-good ring-good/45 bg-good/12']
     : ['Hold', 'text-revenue ring-revenue/40 bg-revenue/10']
   return <span className={`inline-block min-w-[5.25rem] shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-center text-sm font-semibold ring-1 ${cls}`}>{word}</span>

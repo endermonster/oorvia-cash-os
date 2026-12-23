@@ -390,9 +390,46 @@ describe('orders missing a cost', () => {
     ORDERS.push(row)
     try {
       expect(storeStats('kaiven', week).ordersMissingCogs).toBe(2)
+      expect(storeStats('kaiven', week).missingCostSkus).toEqual([]) // this product has a cost today: not the one to fix
+      row.sku = 'GHOST-2'
+      expect(storeStats('kaiven', week).missingCostSkus).toEqual(['GHOST-2'])
     } finally {
       ORDERS.splice(ORDERS.indexOf(row), 1)
     }
+  })
+})
+
+describe('test orders (taken before the product ships)', () => {
+  const day = addDays(TODAY, -1)
+  const row: OrderDay = { date: day, storeId: 'selnova', sku: 'SN-PDRN', payment: 'cod', orders: 4, units: 4, revenue: 6000, cogs: 1400, slabs500: 4, slabsKg: 4 }
+  const at = (over: { stage: 'testing' | 'live' | 'failed'; liveSince: string }, orders: OrderDay[] = [row]) =>
+    createMetrics({ ...MOCK, orders, campaignDays: [], products: PRODUCTS.map((p) => (p.sku === 'SN-PDRN' ? { ...p, ...over } : p)) })
+  const stats = (x: ReturnType<typeof at>) => x.storeStats('selnova', x.resolvePeriod('7d'))
+
+  it('a Testing product with no date: orders lose only the 2% checkout fee, revenue and ROAS still count them', () => {
+    const x = at({ stage: 'testing', liveSince: '' })
+    const s = stats(x)
+    expect(s).toMatchObject({ orders: 4, revenue: 6000, testOrders: 4 })
+    expect(s.contribution).toBeCloseTo(-120, 6)
+    expect(s.contributionIfShipped).toBeCloseTo(x.profitBeforeAds(row), 6)
+    expect(x.series(['selnova'], x.resolvePeriod('7d')).at(-1)!.cumProfit).toBeCloseTo(-120, 6)
+  })
+
+  it('a prepaid test order also loses its gateway fee, as on Money', () => {
+    expect(stats(at({ stage: 'testing', liveSince: '' }, [{ ...row, payment: 'prepaid' }])).contribution).toBeCloseTo(-240, 6)
+  })
+
+  it('the ships-from date splits tests from real orders, whatever the stage', () => {
+    for (const stage of ['testing', 'live', 'failed'] as const) {
+      expect(stats(at({ stage, liveSince: TODAY })).testOrders).toBe(4)
+      expect(stats(at({ stage, liveSince: day })).testOrders).toBe(0)
+    }
+    const s = stats(at({ stage: 'live', liveSince: day }))
+    expect(s.contribution).toBe(s.contributionIfShipped)
+  })
+
+  it('a product past testing with no date ships all its orders', () => {
+    expect(stats(at({ stage: 'failed', liveSince: '' })).testOrders).toBe(0)
   })
 })
 

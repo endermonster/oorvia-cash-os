@@ -11,6 +11,7 @@ import { istNow } from '@/lib/dates'
 import { selectAll } from '@/lib/paged'
 import { parseBank, parseCapital, parseCogs, parseEnd, parseFixedCost, parseGstCredit, parseGstEntry, parseRepaid, parseStage, type Parsed } from '@/lib/settings'
 import { supabase } from '@/lib/supabase'
+import type { ProductStage } from '@/lib/types'
 import { importVfulfill } from '@/lib/vfulfill/import'
 
 /** `keepInput`: leave the form as it was (a check that wrote nothing), even though it succeeded. */
@@ -21,8 +22,8 @@ const UNAUTHORIZED: ActionState = { ok: false, message: 'Not signed in. Reload t
 const MAX_FILE_BYTES = 4 * 1024 * 1024
 
 async function products() {
-  const rows = await selectAll<{ store_id: string; sku: string }>(() => supabase().from('cc_products').select('store_id, sku').order('store_id').order('sku'))
-  return rows.map((r) => ({ storeId: r.store_id, sku: r.sku }))
+  const rows = await selectAll<{ store_id: string; sku: string; stage: ProductStage }>(() => supabase().from('cc_products').select('store_id, sku, stage').order('store_id').order('sku'))
+  return rows.map((r) => ({ storeId: r.store_id, sku: r.sku, stage: r.stage }))
 }
 async function storeIds() {
   return (await selectAll<{ id: string }>(() => supabase().from('cc_stores').select('id').order('id'))).map((r) => r.id)
@@ -69,9 +70,9 @@ export async function deleteCogs(_: ActionState, f: FormData): Promise<ActionSta
 
 export async function saveStage(_: ActionState, f: FormData): Promise<ActionState> {
   if (!(await allowedUser())) return UNAUTHORIZED
-  return write('stage', parseStage(f, await products()),
-    (v) => supabase().from('cc_products').update({ stage: v.stage }).eq('store_id', v.store_id).eq('sku', v.sku),
-    (v) => `${v.sku} is now ${v.stage.replace('_', ' ')}.`)
+  return write('stage', parseStage(f, await products(), istNow(new Date()).today),
+    (v) => supabase().from('cc_products').update({ stage: v.stage, live_since: v.live_since }).eq('store_id', v.store_id).eq('sku', v.sku),
+    (v) => `${v.sku} is now ${v.stage.replace('_', ' ')}${v.live_since ? `; orders placed before ${v.live_since} count as tests` : ''}.`)
 }
 
 export async function addFixedCost(_: ActionState, f: FormData): Promise<ActionState> {

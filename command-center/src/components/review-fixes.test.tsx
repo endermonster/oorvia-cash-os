@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { breakeven, breaksEven, fromCpa, noBreakevenText, roasZone } from '@/lib/calculator'
 import { createMetrics, type StoreStats } from '@/lib/metrics'
 import { MOCK, ORDERS } from '@/lib/mock'
-import { missingCosts, verdict } from './Home'
+import { missingCosts, notSetUp, verdict } from './Home'
 import { PaceChart } from './PaceChart'
 
 describe('PaceChart', () => {
@@ -83,10 +83,14 @@ describe('Home: missing costs', () => {
   it('warns, per store, that profit is overstated', () => {
     const s = withMissing('oorvia', 12)
     expect(missingCosts(s)).toBe('Profit is overstated: Oorvia 12 orders with a line that has no cost on record.')
+    const named = s.map((x) => ({ ...x, missingCostSkus: x.store.id === 'oorvia' ? ['OV-A', 'OV-B'] : [] }))
+    expect(missingCosts(named)).toBe('Profit is overstated: Oorvia 12 orders (OV-A, OV-B) with a line that has no cost on record.')
+    expect(notSetUp(named)).toEqual([])
+    expect(notSetUp(named.map((x) => ({ ...x, unknownSkus: ['OV-B'] })))).toEqual(['OV-B'])
   })
 
   it('never calls a store with uncosted orders "paying for itself"', () => {
-    const profitable = stores.map((s) => ({ ...s, spend: 100, contribution: 500, ordersMissingCogs: s.store.id === 'oorvia' ? 3 : 0 }))
+    const profitable = stores.map((s) => ({ ...s, spend: 100, contribution: 500, contributionIfShipped: 500, ordersMissingCogs: s.store.id === 'oorvia' ? 3 : 0 }))
     const v = verdict(profitable, notConnected)
     expect(v).toMatch(/^Oorvia looks profitable, but costs are missing\./)
     expect(v).not.toMatch(/Oorvia (is|and).*paying/)

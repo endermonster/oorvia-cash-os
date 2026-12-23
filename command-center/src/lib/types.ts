@@ -24,10 +24,11 @@ export type Product = {
   /** Ex-GST, today's cost. Null when no cost is on record: breakeven is then not computed, never defaulted to 0. Used for breakeven (forward-looking) only; past orders carry their own cost in `OrderDay.cogs`. */
   cogs: number | null
   packedWeightGrams: number
+  /** The day its orders start shipping, YYYY-MM-DD; '' when none is set. Orders before it are tests (see isTest in metrics.ts). */
   liveSince: string
   /** Shopify product handle. A Meta campaign maps to this SKU when its ads land on `/products/{handle}`. */
   handle: string
-  /** Set by hand: Testing while ads test it, Live once stock lands in India. Labels only; no math reads it. */
+  /** Set by hand: Testing while ads test it, Live once stock lands in India. With no ships-from date, a Testing product's orders are all tests. */
   stage: ProductStage
 }
 

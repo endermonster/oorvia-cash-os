@@ -136,8 +136,8 @@ function add(t: Totals, r: Totals) {
   return t
 }
 
-/** Shopify orders and Meta spend for the same stores and dates. */
-type Slice = { orders: OrderRow[]; spend: SpendRow[] }
+/** Shopify orders and Meta spend for the same stores and dates. Orders keep their date: it decides which were tests. */
+type Slice = { orders: (OrderRow & { date: string })[]; spend: SpendRow[] }
 
 function totalsOf(s: Slice): Totals {
   const t = zero()
@@ -166,12 +166,18 @@ export type StoreStats = Totals & {
   ctr: number | null
   /** Projected contribution: Σ profit before ads (per product × payment type, own costs) − spend. An estimate until orders resolve. */
   contribution: number
+  /** Orders in the period that are tests, taken before the product had stock: they earn nothing in `contribution`. */
+  testOrders: number
+  /** `contribution` had the test orders shipped: what judges the ads. Equal to it without tests. */
+  contributionIfShipped: number
   /** Spend whose ad URL matched no product handle. Already inside `spend`. */
   unmappedSpend: number
   /** SKUs in this period's orders with no product set up in this store. Their revenue and orders count; their profit uses the store's delivery rates. */
   unknownSkus: string[]
   /** Orders in the period with a line item that had no cost on record: profit is overstated. */
   ordersMissingCogs: number
+  /** Which products those are: SKUs of such orders that have no cost today, or are not set up at all. */
+  missingCostSkus: string[]
   prev: Totals & { roas: number | null; cpm: number | null; contribution: number }
 }
 
@@ -496,8 +502,24 @@ export function createMetrics(d: Data) {
 
   // ── Aggregation ────────────────────────────────────────────────────────────
 
-  const contributionOf = (s: Slice) =>
-    s.orders.reduce((sum, o) => sum + profitBeforeAds(o), 0) - s.spend.reduce((sum, c) => sum + c.spend, 0)
+  /**
+   * An order taken before its product ships (decided 2026-12-24): placed before the product's ships-from date, or any
+   * order of a Testing product that has no date yet.
+   */
+  function isTest(o: { storeId: StoreId; sku: string; date: string }): boolean {
+    const p = d.products.find((x) => x.storeId === o.storeId && x.sku === o.sku)
+    if (!p) return false
+    return p.liveSince ? o.date < p.liveSince : p.stage === 'testing'
+  }
+
+  /** A test order is never delivered: no revenue, COGS or shipping, only the fees Money charges every order. */
+  function testOrderFees(o: OrderRow): number {
+    const a = assumptionsFor(o.storeId)
+    return o.revenue * (a.checkoutPct + (o.payment === 'prepaid' ? a.gatewayPct : 0))
+  }
+
+  const contributionOf = (s: Slice, ifShipped = false) =>
+    s.orders.reduce((sum, o) => sum + (!ifShipped && isTest(o) ? -testOrderFees(o) : profitBeforeAds(o)), 0) - s.spend.reduce((sum, c) => sum + c.spend, 0)
 
   const sliceIn = (storeIds: StoreId[], from: string, to: string): Slice => ({
     orders: d.orders.filter((r) => storeIds.includes(r.storeId) && r.date >= from && r.date <= to),
@@ -518,7 +540,7 @@ export function createMetrics(d: Data) {
   function prevSlice(storeIds: StoreId[], p: Period): Slice {
     if (p.id !== 'today') return sliceIn(storeIds, p.prevFrom, p.prevTo)
     return {
-      orders: d.orderHoursYesterday.filter((r) => storeIds.includes(r.storeId) && elapsed(r.hour) > 0).map((r) => scaleOrder(r, elapsed(r.hour))),
+      orders: d.orderHoursYesterday.filter((r) => storeIds.includes(r.storeId) && elapsed(r.hour) > 0).map((r) => ({ ...scaleOrder(r, elapsed(r.hour)), date: p.prevFrom })),
       spend: d.campaignHoursYesterday.filter((r) => storeIds.includes(r.storeId) && elapsed(r.hour) > 0).map((r) => scaleSpend(r, elapsed(r.hour))),
     }
   }
@@ -538,9 +560,13 @@ export function createMetrics(d: Data) {
       cpm: t.impressions > 0 ? (t.spend / t.impressions) * 1000 : null,
       ctr: ratio(t.clicks, t.impressions),
       contribution: contributionOf(slice),
+      testOrders: slice.orders.filter(isTest).reduce((sum, r) => sum + r.orders, 0),
+      contributionIfShipped: contributionOf(slice, true),
       unmappedSpend: slice.spend.filter((r) => r.sku === null).reduce((sum, r) => sum + r.spend, 0),
       unknownSkus: [...new Set(slice.orders.map((r) => r.sku))].filter((sku) => !d.products.some((x) => x.storeId === storeId && x.sku === sku)).sort(),
       ordersMissingCogs: slice.orders.reduce((sum, r) => sum + (r.ordersMissingCogs ?? 0), 0),
+      missingCostSkus: [...new Set(slice.orders.filter((r) => (r.ordersMissingCogs ?? 0) > 0).map((r) => r.sku))]
+        .filter((sku) => (d.products.find((x) => x.storeId === storeId && x.sku === sku)?.cogs ?? null) === null).sort(),
       prev: {
         ...pt,
         roas: ratio(pt.revenue, pt.spend),
@@ -610,7 +636,7 @@ export function createMetrics(d: Data) {
     let prev: number[]
     const inStores = (r: { storeId: StoreId }) => storeIds.includes(r.storeId)
     if (p.id === 'today') {
-      const orders = d.orderHours.filter(inStores)
+      const orders = d.orderHours.filter(inStores).map((h) => ({ ...h, date: TODAY }))
       const spend = d.campaignHours.filter(inStores)
       const hours = [...new Set([...orders, ...spend].map((h) => h.hour))].sort((a, b) => a - b)
       buckets = hours.map((hour) => ({
@@ -740,12 +766,12 @@ export function createMetrics(d: Data) {
       const s = storeStats(id, p)
       // The call chip follows the product breakeven, so it can say Hold in a week that lost money: this keeps the loss
       // from reading as "nothing needs you". One bad line per store: the 3-day rule above already names it.
-      if (!userPausedAds && s.contribution < 0 && !out.some((c) => c.id === `${id}-below`)) {
+      if (!userPausedAds && s.contributionIfShipped < 0 && !out.some((c) => c.id === `${id}-below`)) {
         out.push({
           id: `${id}-loss`, tone: 'bad', storeId: id,
-          title: `${store.name} is losing money`,
+          title: s.contribution < 0 ? `${store.name} is losing money` : `${store.name} would lose money if its test orders shipped`,
           detail: [
-            `Profit (est.) −${inr(-s.contribution)} ${p.id === 'today' ? 'today' : `over ${p.short}`}`,
+            `Profit (est.) ${inr(s.contribution)} ${p.id === 'today' ? 'today' : `over ${p.short}`}${s.testOrders > 0 ? `, ${inr(s.contributionIfShipped)} had test orders shipped` : ''}`,
             s.roas !== null && eco && breaksEven(eco) ? `ROAS ${fmtX(s.roas)} vs ${fmtX(eco.breakevenRoas)} breakeven` : null,
             s.spend > 0 ? `${inr(s.spend)} spent` : null,
           ].filter(Boolean).join(' · '),

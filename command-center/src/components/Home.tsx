@@ -24,6 +24,8 @@ export function HomeView({ view, period, m, now, mock }: { view: ViewState; peri
   // Uncapped: calls() shows three, and a stop must lead the verdict even when it is not among them.
   const stopped = m.adsStopped()
   const missing = missingCosts(pf.stores)
+  const unlisted = notSetUp(pf.stores)
+  const tests = testNote(pf.stores)
   // The map follows the period, like the Stores table. The 60 newest orders hold every period ending today that has
   // up to 60 orders; a past custom range is fetched by the map itself on mount.
   const orders = m.recentOrders(ids, 60).filter((o) => { const d = istNow(new Date(o.placedAt)).today; return d >= period.from && d <= period.to })
@@ -57,7 +59,9 @@ export function HomeView({ view, period, m, now, mock }: { view: ViewState; peri
           <span aria-hidden className="pointer-events-none absolute -right-16 -top-16 size-52 rounded-full bg-white/18" />
           <p className="relative mb-3 inline-flex h-6 items-center rounded-full bg-on-lime px-2.5 text-xs font-semibold text-lime">Verdict · {period.short}</p>
           <h1 className="relative text-balance text-[clamp(1.6rem,2.5vw,2.4rem)] font-bold leading-[1.12] tracking-[-0.035em]"><VerdictText text={v} stores={pf.stores} /></h1>
-          {missing && <p className="relative mt-3 max-w-[75ch] text-[0.8125rem] font-semibold"><AlertTriangle className="mr-1 inline size-3.5 align-[-2px]" aria-hidden />{missing}</p>}
+          {missing && <p className="relative mt-3 max-w-[75ch] text-[0.8125rem] font-semibold"><AlertTriangle className="mr-1 inline size-3.5 align-[-2px]" aria-hidden />{missing} {unlisted.length > 0
+            ? `Not set up yet: ${unlisted.join(', ')}. Press Sync now, then add the cost in Settings.`
+            : <Link href={`${href('/settings', view)}#prod-h`} className="whitespace-nowrap underline underline-offset-2">Add the cost</Link>}</p>}
         </div>
         <div className="glass-row px-5 py-5 lg:min-w-72 lg:self-stretch">
           <div data-hl-for="all">
@@ -70,6 +74,7 @@ export function HomeView({ view, period, m, now, mock }: { view: ViewState; peri
             </div>
             {/* w-0 min-w-full: the note wraps to the column instead of widening it and squeezing the verdict. */}
             {fixedCosts > 0 && <p className="mt-2.5 w-0 min-w-full text-xs text-ink-2">After {inr(fixedCosts)} fixed costs at run rate</p>}
+            {tests && <p className="mt-1 w-0 min-w-full text-xs text-ink-2">{tests}</p>}
             {rateNote && <p className="mt-1 w-0 min-w-full text-xs text-ink-4">Estimate · {rateNote}</p>}
           </div>
           {pf.stores.map((s) => (
@@ -153,6 +158,17 @@ export function codShareLabel({ orders, codOrders, unknownPayOrders }: Pick<Stor
   return knownOrders > 0 ? `${pct(codOrders / knownOrders)} COD` : undefined
 }
 
+/** "17 test", or "6 of 20 test" when some orders ship. Undefined without tests. */
+export function testLabel({ orders, testOrders }: Pick<StoreStats, 'orders' | 'testOrders'>): string | undefined {
+  return testOrders === 0 ? undefined : testOrders === orders ? 'test' : `${testOrders} test`
+}
+
+/** Says why a store's orders earn nothing in the projected profit; null when every order ships. */
+export function testNote(stores: StoreStats[]): string | null {
+  const hit = stores.filter((s) => s.testOrders > 0)
+  return hit.length === 0 ? null : `Test orders earn ₹0, no stock yet: ${hit.map((s) => `${s.store.name} ${s.testOrders}`).join(', ')}`
+}
+
 /** Cells share one first baseline, so a row's primary figures sit on one line and sub-lines hang below. */
 const ROW = 'grid grid-cols-2 gap-x-4 @min-[50rem]:gap-x-3 @min-[60rem]:gap-x-4 gap-y-3 @min-[50rem]:content-center @min-[50rem]:items-baseline @min-[50rem]:gap-y-0 @min-[50rem]:grid-cols-[minmax(6.75rem,1.15fr)_minmax(4.5rem,1fr)_minmax(3.75rem,0.9fr)_minmax(9.5rem,1.9fr)_minmax(6.75rem,1.15fr)_minmax(5.5rem,1.1fr)_5.75rem] @min-[60rem]:grid-cols-[minmax(7.5rem,1.15fr)_minmax(4.5rem,1fr)_minmax(3.5rem,0.9fr)_minmax(10.5rem,1.9fr)_minmax(5rem,1.15fr)_minmax(5.5rem,1.1fr)_5.75rem] [grid-template-areas:"name_call"_"roas_roas"_"spend_orders"_"rev_profit"] @min-[50rem]:[grid-template-areas:"name_spend_orders_roas_rev_profit_call"]'
 
@@ -189,7 +205,7 @@ function Stores({ stores, total, view, period, notConnected, names }: { stores: 
                 </Link>
               </span>
               <Cell area="spend" label="Spend" value={inr(s.spend)} />
-              <Cell area="orders" label="Orders" value={String(s.orders)} sub={codShareLabel(s)} />
+              <Cell area="orders" label="Orders" value={String(s.orders)} sub={[codShareLabel(s), testLabel(s)].filter(Boolean).join(' · ')} />
               <span role="cell" className="[grid-area:roas]"><RoasBar s={s} off={notConnected(s.store.id)} /></span>
               <Cell area="rev" label="Booked revenue" value={inr(s.revenue)} />
               <span role="cell" className="text-right tabular-nums [grid-area:profit]">
@@ -238,7 +254,7 @@ function RoasBar({ s, off }: { s: StoreStats; off: boolean }) {
   if (!breaksEven(s.economics)) {
     return <div><p className="text-[1.3rem] @min-[50rem]:text-[1.125rem] @min-[60rem]:text-[1.3rem] font-bold text-bad">{fmtX(s.roas)}</p><p className="text-xs text-bad">{noBreakevenText(s.economics)}</p></div>
   }
-  return <RoasTrack roas={s.roas} be={s.economics.breakevenRoas} target={s.economics.targetRoas} zone={s.zone} losing={s.contribution < 0} />
+  return <RoasTrack roas={s.roas} be={s.economics.breakevenRoas} target={s.economics.targetRoas} zone={s.zone} losing={s.contributionIfShipped < 0} />
 }
 
 /** VXP's blended ROAS against its own breakeven: the stores' breakevens weighted by revenue, plus fixed costs. */
@@ -265,7 +281,7 @@ function CallChip({ s, off }: { s: StoreStats; off: boolean }) {
     s.roas === null ? [off ? 'No data' : 'No ads', 'text-ink-3 ring-line-strong']
     : s.economics === null ? ['Add cost', 'text-warn ring-warn/40 bg-warn/10']
     // A store losing money this period never reads a calm Hold, even when its ROAS sits on the product breakeven.
-    : !breaksEven(s.economics) || s.zone === 'below' || s.contribution < 0 ? ['Cut or fix', 'text-bad ring-bad/40 bg-bad/12']
+    : !breaksEven(s.economics) || s.zone === 'below' || s.contributionIfShipped < 0 ? ['Cut or fix', 'text-bad ring-bad/40 bg-bad/12']
     : s.zone === 'profit' ? ['Scale', 'bg-lime text-on-lime ring-lime']
     : ['Hold', 'text-ink bg-raised-2 ring-[#33383d]']
   return <span className={`inline-flex h-8 min-w-[5.25rem] items-center justify-center whitespace-nowrap rounded-lg px-3 text-sm font-semibold ring-1 ${cls}`}>{word}</span>
@@ -374,12 +390,23 @@ export function laterParts(cash: boolean, gst: boolean, share: boolean): string 
 export function missingCosts(stores: StoreStats[]): string | null {
   const hit = stores.filter((s) => s.ordersMissingCogs > 0)
   if (hit.length === 0) return null
-  const parts = hit.map((s) => `${s.store.name} ${s.ordersMissingCogs} ${s.ordersMissingCogs === 1 ? 'order' : 'orders'}`)
-  return `Profit is overstated: ${parts.join(', ')} with a line that has no cost on record.`
+  const parts = hit.map((s) => `${s.store.name} ${s.ordersMissingCogs} ${s.ordersMissingCogs === 1 ? 'order' : 'orders'}${s.missingCostSkus.length > 0 ? ` (${s.missingCostSkus.join(', ')})` : ''}`)
+  return `${missingCostLead(hit)}: ${parts.join(', ')} with a line that has no cost on record.`
 }
+
+/** Test orders carry no product cost in the projected profit, so a cost missing only on tests flatters the if-shipped figure alone. */
+export const missingCostLead = (stores: StoreStats[]) => (stores.every((s) => s.testOrders > 0 && s.testOrders === s.orders) ? 'Profit if shipped is overstated' : 'Profit is overstated')
+
+/** Of the products named there, those the dashboard does not have yet: Settings has no cost form for them. */
+export const notSetUp = (stores: StoreStats[]): string[] => stores.flatMap((s) => s.missingCostSkus.filter((sku) => s.unknownSkus.includes(sku)))
+
+const verdictName = (s: StoreStats) => (s.testOrders > 0 && s.testOrders === s.orders ? `the ${s.store.name} test` : s.store.name)
+const sentence = (t: string) => t.charAt(0).toUpperCase() + t.slice(1)
 
 /**
  * One plain sentence about which stores are paying for their ads. A store with uncosted orders only "looks" like it is.
+ * Test orders are judged as if they shipped (`contributionIfShipped`): a test asks whether the ads would pay, and it
+ * always loses its spend until then. A store with only test orders is named as a test.
  * A store whose ads Meta stopped (`stopped`, from its ads-stopped call) leads instead: past profit is not the news.
  */
 export function verdict(stores: StoreStats[], notConnected: (id: StoreId) => boolean, stopped: StoreId[] = []): string {
@@ -392,16 +419,24 @@ export function verdict(stores: StoreStats[], notConnected: (id: StoreId) => boo
   }
   const withAds = stores.filter((s) => s.spend > 0)
   if (withAds.length === 0) return stores.some((s) => notConnected(s.store.id)) ? 'No ad data: Meta is not connected for some stores.' : 'No ads ran in this period.'
-  const unsure = withAds.filter((s) => s.contribution >= 0 && s.ordersMissingCogs > 0)
+  const unsure = withAds.filter((s) => s.contributionIfShipped >= 0 && s.ordersMissingCogs > 0)
   if (unsure.length > 0) {
     const others = withAds.filter((s) => !unsure.includes(s))
-    const names = unsure.map((s) => s.store.name)
+    const names = unsure.map(verdictName)
     const who = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
-    return `${who} ${names.length === 1 ? 'looks' : 'look'} profitable, but costs are missing.${others.length > 0 ? ` ${verdict(others, notConnected)}` : ''}`
+    return `${sentence(who)} ${names.length === 1 ? 'looks' : 'look'} profitable, but costs are missing.${others.length > 0 ? ` ${verdict(others, notConnected)}` : ''}`
   }
-  const paying = withAds.filter((s) => s.contribution >= 0).map((s) => s.store.name)
-  const losing = withAds.filter((s) => s.contribution < 0).map((s) => s.store.name)
-  const list = (n: string[]) => (n.length === 1 ? n[0] : `${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}`)
+  // Only its test orders make it pay: that is a forecast, never said as fact beside a loss.
+  const wouldPay = withAds.filter((s) => s.contributionIfShipped >= 0 && s.contribution < 0)
+  if (wouldPay.length > 0) {
+    const others = withAds.filter((s) => !wouldPay.includes(s))
+    const names = wouldPay.map(verdictName)
+    const who = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+    return `${sentence(who)} would cover ad spend if test orders shipped.${others.length > 0 ? ` ${verdict(others, notConnected)}` : ''}`
+  }
+  const paying = withAds.filter((s) => s.contributionIfShipped >= 0).map(verdictName)
+  const losing = withAds.filter((s) => s.contributionIfShipped < 0).map(verdictName)
+  const list = (n: string[]) => sentence(n.length === 1 ? n[0] : `${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}`)
   if (losing.length === 0) return `${list(paying)} ${paying.length === 1 ? 'is' : 'are'} paying for ${paying.length === 1 ? 'itself' : 'themselves'}.`
   if (paying.length === 0) return `${list(losing)} ${losing.length === 1 ? 'isn’t' : 'aren’t'} covering ad spend yet.`
   return `${list(paying)} ${paying.length === 1 ? 'is' : 'are'} paying for ${paying.length === 1 ? 'itself' : 'themselves'}. ${list(losing)} ${losing.length === 1 ? 'isn’t' : 'aren’t'}, yet.`

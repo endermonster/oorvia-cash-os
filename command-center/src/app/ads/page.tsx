@@ -98,7 +98,7 @@ async function Ads({ searchParams }: { searchParams: PageProps<'/ads'>['searchPa
   const notConnected = storeIds.filter((id) => m.metaNotConnected(id)).map(storeName)
   const be = single ? stores[0]?.be ?? null : null
   // Stores losing money this period, from the same profit estimate Home uses; a past month has no such estimate.
-  const losing: StoreId[] = pastMonth ? [] : m.portfolio(period, storeIds).stores.filter((s) => s.contribution < 0).map((s) => s.store.id)
+  const losing: StoreId[] = pastMonth ? [] : m.portfolio(period, storeIds).stores.filter((s) => s.contributionIfShipped < 0).map((s) => s.store.id)
   const short = view.period === 'month' ? shortMonth(shown) : period.short
   // A past month's breakevens rest on that month's products, which today's rate sources don't describe.
   const rates = pastMonth ? null : rateSourceNote(m.rateSources(storeIds, period))

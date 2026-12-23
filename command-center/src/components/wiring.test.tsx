@@ -6,7 +6,7 @@ import { filterOrders, type OrderView } from '@/lib/orders'
 import type { SyncStatus } from '@/lib/types'
 import { rateSourceNote, vfState } from './bits'
 import { CashCard } from './CashCard'
-import { verdict } from './Home'
+import { missingCostLead, testNote, verdict } from './Home'
 import { OrdersPanel, type OrderFilters } from './OrdersParts'
 
 const name = (id: string) => id.charAt(0).toUpperCase() + id.slice(1)
@@ -48,7 +48,19 @@ describe('rateSourceNote', () => {
 
 describe('verdict with stopped ads', () => {
   const stores = createMetrics(MOCK).portfolio(createMetrics(MOCK).resolvePeriod('7d')).stores
-    .map((s) => ({ ...s, spend: 100, contribution: 500, ordersMissingCogs: 0 }))
+    .map((s) => ({ ...s, spend: 100, contribution: 500, contributionIfShipped: 500, ordersMissingCogs: 0 }))
+  it('names a store with only test orders as a test, judged as if they shipped', () => {
+    const test = stores.map((s) => (s.store.id === 'selnova' ? { ...s, orders: 17, testOrders: 17, contribution: -900 } : s))
+    expect(verdict(test, () => false)).toBe('The Selnova test would cover ad spend if test orders shipped. Kaiven and Oorvia are paying for themselves.')
+    const mixed = stores.map((s) => ({ ...s, orders: 20, testOrders: s.store.id === 'selnova' ? 5 : 0, contribution: s.store.id === 'selnova' ? -1 : 500 }))
+    expect(verdict(mixed.filter((s) => s.store.id === 'selnova'), () => false)).toBe('Selnova would cover ad spend if test orders shipped.')
+    expect(missingCostLead(test.filter((s) => s.store.id === 'selnova'))).toBe('Profit if shipped is overstated')
+    expect(missingCostLead(mixed)).toBe('Profit is overstated')
+    const failing = test.filter((s) => s.store.id === 'selnova').map((s) => ({ ...s, contributionIfShipped: -1 }))
+    expect(verdict(failing, () => false)).toBe('The Selnova test isn’t covering ad spend yet.')
+    expect(testNote(test)).toBe('Test orders earn ₹0, no stock yet: Selnova 17')
+    expect(testNote(stores)).toBeNull()
+  })
   it('a store whose ads Meta stopped leads, and is not "paying for itself"', () => {
     const v = verdict(stores, () => false, ['kaiven'])
     expect(v).toMatch(/^Kaiven’s ads stopped\. /)

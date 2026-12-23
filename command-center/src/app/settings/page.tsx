@@ -10,7 +10,7 @@ import { istNow } from '@/lib/dates'
 import { inr } from '@/lib/metrics'
 import { readView } from '@/lib/nav'
 import { addMonths } from '@/lib/pnl'
-import { GST_KIND_LABEL, GST_KINDS, STAGE_LABEL, STAGES } from '@/lib/settings'
+import { FIRST_COST_FROM, GST_KIND_LABEL, GST_KINDS, STAGE_LABEL, STAGES } from '@/lib/settings'
 import { loadSettings, type SettingsProduct, type SettingsRun } from '@/lib/settings-load'
 import type { StoreId } from '@/lib/types'
 import {
@@ -117,8 +117,8 @@ async function Settings({ searchParams }: { searchParams: PageProps<'/settings'>
               </SettingsForm>
             </Section>
 
-            <Section id="prod-h" title="Products" note={<>Cost is ex-GST, per unit, from the date given; breakeven uses today&apos;s, past orders the one in force on their date. Shopify&apos;s “cost per item” also writes here when the product sync runs and it differs, so change it in Shopify too. Stage is a label only: no figure reads it.</>}>
-              <div className="-mx-3 space-y-4">{s.products.map((p) => <ProductCard key={`${p.storeId}:${p.sku}`} p={p} today={today} storeName={storeName} />)}</div>
+            <Section id="prod-h" title="Products" note={<>Cost is ex-GST, per unit, from the date given; breakeven uses today&apos;s, past orders the one in force on their date. Shopify&apos;s “cost per item” also writes here when it differs, every morning and on Sync now, so change it in Shopify too. Products with no cost come first. Orders placed before a product’s “Ships from” date are tests: they earn ₹0 in projected profit, while their ads and fees count. A Testing product with no date is all tests.</>}>
+              <div className="-mx-3 space-y-4">{[...s.products].sort((a, b) => Number(costToday(a, today) !== null) - Number(costToday(b, today) !== null)).map((p) => <ProductCard key={`${p.storeId}:${p.sku}`} p={p} today={today} storeName={storeName} />)}</div>
             </Section>
 
             <Section id="fixed-h" title="Fixed costs" note="Monthly costs bill on their start date's day each month until the end date, quarterly ones every third month from their start; one-time costs land on their date. A store's costs count in that store's P&L; shared ones (no store) in All VXP only. End a cost that stopped; delete only one entered by mistake.">
@@ -323,8 +323,10 @@ function RunText({ r }: { r: SettingsRun | null }) {
   return <span className={r.ok ? 'text-ink' : 'text-warn'}>{when(r.finishedAt)}{r.ok ? '' : ' (with skipped rows)'}</span>
 }
 
+const costToday = (p: SettingsProduct, today: string) => [...p.costs].reverse().find((c) => c.effectiveFrom <= today) ?? null
+
 function ProductCard({ p, today, storeName }: { p: SettingsProduct; today: string; storeName: (id: string) => string }) {
-  const current = [...p.costs].reverse().find((c) => c.effectiveFrom <= today) ?? null
+  const current = costToday(p, today)
   const future = p.costs.filter((c) => c.effectiveFrom > today)
   return (
     <div className="glass-row p-3">
@@ -339,8 +341,10 @@ function ProductCard({ p, today, storeName }: { p: SettingsProduct; today: strin
           <select name="stage" defaultValue={p.stage} aria-label={`Stage of ${p.name}`} className={`${inputCls} py-1.5 [&_option]:bg-raised`}>
             {STAGES.map((st) => <option key={st} value={st}>{STAGE_LABEL[st]}</option>)}
           </select>
+          <label className="flex items-center gap-2 text-sm text-ink-3">Ships from<input name="ships" type="date" defaultValue={p.shipsFrom ?? ''} className={`${inputCls} py-1.5`} /></label>
         </SettingsForm>
       </div>
+      {p.stage === 'testing' && !p.shipsFrom && <p className="mt-2 text-sm text-ink-3">Test: its orders earn ₹0 in projected profit. When stock lands, set it Live with the date orders start shipping.</p>}
       <p className={`mt-2 text-sm ${current ? 'text-ink-2' : 'text-warn'}`}>
         {current ? <>Cost today <span className="font-semibold text-ink">{rs(current.cogsPaise)}</span> ex-GST, since {day(current.effectiveFrom)}</> : 'No cost on record: breakeven and profit can’t be worked out for it.'}
         {future.length ? ` · then ${future.map((c) => `${rs(c.cogsPaise)} from ${day(c.effectiveFrom)}`).join(', ')}` : ''}
@@ -350,7 +354,7 @@ function ProductCard({ p, today, storeName }: { p: SettingsProduct; today: strin
           <input type="hidden" name="store" value={p.storeId} />
           <input type="hidden" name="sku" value={p.sku} />
           <label className={labelCls}>New cost (₹, ex-GST)<input name="cogs" required inputMode="decimal" placeholder={current ? rupees(current.cogsPaise) : '300'} className={`${inputCls} w-36`} /></label>
-          <label className={labelCls}>From<input name="from" type="date" required defaultValue={today} className={inputCls} /></label>
+          <label className={labelCls}>From<input name="from" type="date" required defaultValue={p.costs.length > 0 ? today : FIRST_COST_FROM} className={inputCls} /></label>
         </SettingsForm>
         {p.costs.length > 0 ? (
           <Disclosure label={`History (${p.costs.length})`} className="text-sm">

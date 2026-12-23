@@ -206,7 +206,7 @@ describe('mapProduct', () => {
     expect(r).toEqual({
       action: 'upsert',
       row: { store_id: 'kaiven', sku: 'KV-DHS', name: 'Medicube Deoxyribose Scalp Serum', price_paise: 149900, packed_weight_grams: 500, handle: 'deoxyribose-scalp-serum', shopify_product_id: 111 },
-      cogs: { store_id: 'kaiven', sku: 'KV-DHS', cogs_paise: 30000, effective_from: '2026-11-18' },
+      cogs: { store_id: 'kaiven', sku: 'KV-DHS', cogs_paise: 30000, effective_from: '2026-01-01' }, // a first cost also covers the orders before this sync
     })
     expect('stage' in (r as { row: object }).row).toBe(false)
   })
@@ -219,6 +219,11 @@ describe('mapProduct', () => {
   it('adds a new entry dated today when the cost changed', () => {
     const r = mapProduct('kaiven', product(), ctx({ latestCogsPaise: new Map([['KV-DHS', 25000]]) }))
     expect(r.action === 'upsert' && r.cogs).toEqual({ store_id: 'kaiven', sku: 'KV-DHS', cogs_paise: 30000, effective_from: '2026-11-18' })
+  })
+
+  it('does not back-date when the only cost on record starts in the future', () => {
+    const r = mapProduct('kaiven', product(), ctx({ costedSkus: new Set(['KV-DHS']) }))
+    expect(r.action === 'upsert' && r.cogs?.effective_from).toBe('2026-11-18')
   })
 
   it('does nothing about cost when Shopify has none', () => {

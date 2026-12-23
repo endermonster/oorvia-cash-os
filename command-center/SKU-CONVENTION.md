@@ -25,7 +25,7 @@ Do all five in Shopify before launching a campaign:
 2. **Set the SKU** on every variant, in the format above.
 3. **Set "Cost per item"** to the landed cost, **ex-GST**.
 4. **Set the weight** to the packed weight (box included). vFulfill charges shipping by 500 g slab. If it's left at 0, the dashboard assumes 500 g.
-5. **Set the stage to Testing** in the Command Center. Switch it to Live once stock lands in India.
+5. **Set the stage to Testing** in the Command Center. Its orders earn ₹0 in projected profit. Switch it to Live, with the date orders start shipping, once stock lands in India.
 
 ## A/B tests (duplicating a product)
 

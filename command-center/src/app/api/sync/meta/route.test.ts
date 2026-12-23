@@ -4,11 +4,20 @@ const h = vi.hoisted(() => ({
   calls: [] as { store: string; opts: { deadlineAt?: number; requestTimeoutMs?: number } }[],
   answers: {} as Record<string, object | Error>,
   signedIn: true,
+  productRuns: [] as number[],
+  products: [] as { store: string; ok: boolean; error?: string }[] | Error,
 }))
 const invalidate = vi.fn()
 // The dashboard cache exists only inside Next.
 vi.mock('@/lib/cached', () => ({ invalidateData: () => invalidate() }))
 vi.mock('@/lib/auth/server', () => ({ allowedUser: async () => (h.signedIn ? { id: 'u1', email: 'owner@example.com' } : null) }))
+vi.mock('@/lib/shopify/sync', () => ({
+  syncAllProducts: async (deadlineAt: number) => {
+    h.productRuns.push(deadlineAt)
+    if (h.products instanceof Error) throw h.products
+    return h.products
+  },
+}))
 vi.mock('@/lib/meta/sync', () => ({
   syncMeta: async (store: string, opts: { deadlineAt?: number; requestTimeoutMs?: number }) => {
     h.calls.push({ store, opts })
@@ -20,7 +29,7 @@ vi.mock('@/lib/meta/sync', () => ({
 
 const { POST } = await import('./route')
 
-beforeEach(() => { h.calls = []; h.answers = {}; h.signedIn = true })
+beforeEach(() => { h.calls = []; h.answers = {}; h.signedIn = true; h.productRuns = []; h.products = [] })
 
 describe('POST /api/sync/meta', () => {
   it('refuses without an allowed session and calls Meta for no store (the gate is not only the proxy)', async () => {
@@ -28,6 +37,45 @@ describe('POST /api/sync/meta', () => {
     const res = await POST()
     expect(res.status).toBe(401)
     expect(h.calls).toEqual([])
+    expect(h.productRuns).toEqual([])
+  })
+
+  it('syncs products too, on a 12 s budget of their own', async () => {
+    h.products = [{ store: 'kaiven', ok: true }]
+    const before = Date.now()
+    const res = await POST()
+    expect(h.productRuns).toHaveLength(1)
+    expect(h.productRuns[0] - before).toBeGreaterThanOrEqual(12_000)
+    expect(h.productRuns[0] - before).toBeLessThan(13_000)
+    expect(await res.json()).toMatchObject({ ok: true, products: [{ store: 'kaiven', ok: true }] })
+  })
+
+  it('starts Meta after 12 s when the product sync hangs', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.useFakeTimers()
+    try {
+      h.products = new Promise(() => {}) as never
+      const res = POST()
+      await vi.advanceTimersByTimeAsync(11_000)
+      expect(h.calls).toEqual([])
+      await vi.advanceTimersByTimeAsync(1_500)
+      expect((await res).status).toBe(500)
+      expect(h.calls.map((c) => c.store)).toEqual(['kaiven', 'oorvia', 'selnova'])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('still syncs Meta when products fail or throw, and answers 500', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    for (const p of [[{ store: 'oorvia', ok: false, error: 'HTTP 503' }], new Error('cc_stores: down')]) {
+      h.products = p
+      h.calls = []
+      const res = await POST()
+      expect(res.status).toBe(500)
+      expect(h.calls.map((c) => c.store)).toEqual(['kaiven', 'oorvia', 'selnova'])
+      expect((await res.json()).ok).toBe(false)
+    }
   })
 
   it('syncs every store under one shared 50 s budget', async () => {

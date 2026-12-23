@@ -4,7 +4,7 @@ import { dbError } from '../db-error'
 import { selectAll } from '../paged'
 import { supabase } from '../supabase'
 import { withRun } from '../sync-run'
-import { gql } from './client'
+import { allStoreIds, gql } from './client'
 import {
   aliasesToWrite, classifyGateway, detectRename, duplicateSkus, mapOrder, mapProduct, tallyGateways, type CogsRowOut, type ExistingProduct, type GqlLine, type GqlOrder,
   type GqlProduct, type LineRowOut, type OrderRowOut, type ProductRowOut,
@@ -48,14 +48,30 @@ export type ProductsResult = {
 
 /**
  * All products of a store: upserts cc_products (never `stage`) and writes a cost entry dated today when the
- * cost changed (a second change the same day replaces today's entry). `dryRun` reads and plans but writes
- * nothing, not even a cc_sync_runs row.
+ * cost changed (a second change the same day replaces today's entry); a first cost covers past orders too.
+ * `dryRun` reads and plans but writes nothing, not even a cc_sync_runs row. `deadlineAt` (epoch ms) bounds the Shopify calls.
  */
-export function syncProducts(storeId: string, opts: { dryRun?: boolean } = {}): Promise<ProductsResult> {
-  return opts.dryRun ? runProducts(storeId, true) : withRun('shopify_products', storeId, () => runProducts(storeId, false))
+export function syncProducts(storeId: string, opts: { dryRun?: boolean; deadlineAt?: number } = {}): Promise<ProductsResult> {
+  const { dryRun = false, deadlineAt } = opts
+  return dryRun ? runProducts(storeId, true, deadlineAt) : withRun('shopify_products', storeId, () => runProducts(storeId, false, deadlineAt))
 }
 
-async function runProducts(storeId: string, dryRun: boolean): Promise<ProductsResult> {
+export type ProductsOutcome = { store: string; ok: boolean; error?: string; result?: ProductsResult }
+
+/** Every store's products, side by side; one store failing does not stop the others. */
+export async function syncAllProducts(deadlineAt: number): Promise<ProductsOutcome[]> {
+  return Promise.all((await allStoreIds()).map(async (store): Promise<ProductsOutcome> => {
+    try {
+      return { store, ok: true, result: await syncProducts(store, { deadlineAt }) }
+    } catch (e) {
+      const error = e instanceof Error ? e.message : String(e)
+      console.error(`product sync ${store}: ${error}`)
+      return { store, ok: false, error }
+    }
+  }))
+}
+
+async function runProducts(storeId: string, dryRun: boolean, deadlineAt?: number): Promise<ProductsResult> {
   const sb = supabase()
   const { today } = istNow(new Date())
 
@@ -68,10 +84,11 @@ async function runProducts(storeId: string, dryRun: boolean): Promise<ProductsRe
   const existingSkus = new Set(existing.map((r) => r.sku))
 
   const history = await selectAll<{ sku: string; cogs_paise: number | string; effective_from: string }>(
-    () => sb.from('cc_cogs_history').select('sku, cogs_paise, effective_from').eq('store_id', storeId).lte('effective_from', today).order('sku').order('effective_from'),
+    () => sb.from('cc_cogs_history').select('sku, cogs_paise, effective_from').eq('store_id', storeId).order('sku').order('effective_from'),
   )
   const latestCogsPaise = new Map<string, number>() // ordered ascending, so the last entry per SKU wins
-  for (const h of history) latestCogsPaise.set(h.sku, Number(h.cogs_paise))
+  for (const h of history) if (h.effective_from <= today) latestCogsPaise.set(h.sku, Number(h.cogs_paise))
+  const costedSkus = new Set(history.map((h) => h.sku))
 
   // Collected first and written only after every product is seen: a SKU on two products updates neither.
   const upserts: { label: string; handle: string; matched: ProductAction['matched']; row: ProductRowOut; cogs: CogsRowOut | null; renamedFrom: string | null }[] = []
@@ -82,11 +99,11 @@ async function runProducts(storeId: string, dryRun: boolean): Promise<ProductsRe
   const actions: ProductAction[] = []
   let seen = 0
   for (let after: string | null = null; ;) {
-    const page: ProductsPage = await gql<ProductsPage>(storeId, PRODUCTS_QUERY, { after })
+    const page: ProductsPage = await gql<ProductsPage>(storeId, PRODUCTS_QUERY, { after }, { deadlineAt })
     for (const p of page.products.nodes) {
       seen++
       liveHandles.add(p.handle)
-      const r = mapProduct(storeId, p, { existingByHandle, skuByProductId, latestCogsPaise, today })
+      const r = mapProduct(storeId, p, { existingByHandle, skuByProductId, latestCogsPaise, costedSkus, today })
       const byHandle = existingByHandle.has(p.handle)
       const label = `${p.title} (${p.handle})`
       if (r.action === 'skip') {
@@ -165,7 +182,7 @@ async function runProducts(storeId: string, dryRun: boolean): Promise<ProductsRe
     if (error) throw new Error(`cc_products: ${error.message}`)
   }
   if (costs.length > 0) {
-    // Never back-dates or edits an earlier entry: only today's, which a same-day change replaces.
+    // Never edits an earlier entry: a change is dated today (a same-day change replaces it), a first cost has none before it.
     const { error } = await sb.from('cc_cogs_history').upsert(costs, { onConflict: 'store_id,sku,effective_from' })
     if (error) throw new Error(`cc_cogs_history: ${error.message}`)
   }

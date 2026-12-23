@@ -2,7 +2,7 @@
 
 export type AccountOutcome = { account?: string; name?: string; status: string }
 export type StoreOutcome = { store: string; ok: boolean; error?: string; result?: { skipped: string[]; accounts: AccountOutcome[] } }
-export type Outcome = { ok: boolean; stores?: StoreOutcome[] }
+export type Outcome = { ok: boolean; stores?: StoreOutcome[]; products?: { store: string; ok: boolean; error?: string; result?: { skipped: string[] } }[] }
 
 const cap = (id: string) => id.charAt(0).toUpperCase() + id.slice(1)
 
@@ -34,9 +34,12 @@ export function summarize(o: Outcome | null): { alert: string | null; note: stri
   const failed = (o?.stores ?? []).filter((x) => !x.ok)
   const real = failed.find((x) => !onlyNoAccess(x))
   const muted = failed.filter(onlyNoAccess).map((x) => cap(x.store))
+  const products = (o?.products ?? []).find((x) => !x.ok)
+  // A product with no SKU is a listing not in use yet: naming it on every sync would bury the rest.
+  const skipped = (o?.products ?? []).flatMap((x) => x.result?.skipped ?? []).find((m) => !m.endsWith(': no SKU'))
   const report = (o?.stores ?? []).filter((x) => x.ok).map(reportOf).find((m) => m !== undefined)
   return {
-    alert: real ? problemOf(real) : report ?? (o?.stores ? null : 'Sync failed'),
+    alert: real ? problemOf(real) : products ? `${cap(products.store)} products: ${products.error ?? 'sync failed'}` : report ?? skipped ?? (o?.stores ? null : 'Sync failed'),
     note: muted.length > 0 ? `${muted.join(', ')}: Meta not connected` : null,
   }
 }

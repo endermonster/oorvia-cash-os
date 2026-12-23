@@ -2,6 +2,7 @@
  * Pure mapping from Shopify Admin GraphQL shapes to the cc_* rows. No I/O: the sync module fetches,
  * this module decides. Money is integer paise.
  */
+import { FIRST_COST_FROM } from '../settings'
 
 // ── GraphQL shapes (only the fields the queries ask for) ─────────────────────
 
@@ -199,7 +200,9 @@ export type ProductCtx = {
   skuByProductId?: ReadonlyMap<number, string>
   /** Latest cc_cogs_history entry per SKU in this store, in paise. */
   latestCogsPaise: ReadonlyMap<string, number>
-  /** YYYY-MM-DD, IST: the effective date of a new cost entry. */
+  /** SKUs with any cost entry, future-dated ones included: theirs is never a first cost. */
+  costedSkus?: ReadonlySet<string>
+  /** YYYY-MM-DD, IST: the effective date of a cost change. */
   today: string
 }
 
@@ -252,7 +255,8 @@ export function weightGrams(w: { value: number; unit: string } | null | undefine
 
 /**
  * One cc_products row per product (the first variant), plus a cost entry when Shopify's unit cost
- * differs from the latest on record. Never touches `stage` and never edits or back-dates a cost entry.
+ * differs from the latest on record. Never touches `stage` and never edits or back-dates a cost change; only a
+ * product's first cost starts at FIRST_COST_FROM, since the orders it took before this sync have none.
  */
 export function mapProduct(storeId: string, p: GqlProduct, ctx: ProductCtx): ProductResult {
   const label = `${p.title} (${p.handle})`
@@ -290,8 +294,9 @@ export function mapProduct(storeId: string, p: GqlProduct, ctx: ProductCtx): Pro
   let cogs: CogsRowOut | null = null
   if (cost) {
     const cogsPaise = paise(cost.amount)
-    if (ctx.latestCogsPaise.get(shopifySku) !== cogsPaise) {
-      cogs = { store_id: storeId, sku: shopifySku, cogs_paise: cogsPaise, effective_from: ctx.today }
+    const latest = ctx.latestCogsPaise.get(shopifySku)
+    if (latest !== cogsPaise) {
+      cogs = { store_id: storeId, sku: shopifySku, cogs_paise: cogsPaise, effective_from: latest === undefined && !ctx.costedSkus?.has(shopifySku) ? FIRST_COST_FROM : ctx.today }
     }
   }
   return { action: 'upsert', row, cogs }

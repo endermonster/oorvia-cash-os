@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { isoDate, isoMonth, parseBank, parseCapital, parseCogs, parseEnd, parseFixedCost, parseGstCredit, parseGstEntry, parseRepaid, parseStage, rupeesToPaise } from './settings'
 
 const form = (o: Record<string, string>) => ({ get: (k: string) => (k in o ? o[k] : null) })
-const PRODUCTS = [{ storeId: 'kaiven', sku: 'KV-DHS' }]
+const PRODUCTS = [{ storeId: 'kaiven', sku: 'KV-DHS', stage: 'testing' as const }]
 const STORES = ['kaiven', 'oorvia', 'selnova']
 
 describe('rupeesToPaise', () => {
@@ -38,8 +38,17 @@ describe('parseCogs and parseStage', () => {
     expect(parseCogs(form({ store: 'kaiven', sku: 'KV-DHS', cogs: '312.50', from: '2026-11-21' }), PRODUCTS))
       .toEqual({ ok: true, value: { store_id: 'kaiven', sku: 'KV-DHS', cogs_paise: 31250, effective_from: '2026-11-21' } })
     expect(parseCogs(form({ store: 'oorvia', sku: 'KV-DHS', cogs: '300', from: '2026-11-21' }), PRODUCTS).ok).toBe(false)
-    expect(parseStage(form({ store: 'kaiven', sku: 'KV-DHS', stage: 'live' }), PRODUCTS).ok).toBe(true)
-    expect(parseStage(form({ store: 'kaiven', sku: 'KV-DHS', stage: 'paused' }), PRODUCTS).ok).toBe(false)
+    const stage = (o: Record<string, string>, products: Parameters<typeof parseStage>[1] = PRODUCTS) => {
+      const r = parseStage(form({ store: 'kaiven', sku: 'KV-DHS', ...o }), products, '2026-12-24')
+      return r.ok ? r.value.live_since : r.error
+    }
+    expect(stage({ stage: 'live', ships: '2026-12-20' })).toBe('2026-12-20')
+    expect(stage({ stage: 'live' })).toMatch(/needs the date/)
+    expect(stage({ stage: 'live', ships: '2026-02-30' })).toMatch(/real date/)
+    expect(stage({ stage: 'testing' })).toBeNull()
+    expect(stage({ stage: 'paused' })).toBe('Unknown stage')
+    expect(stage({ stage: 'failed' })).toBe('2026-12-25') // a test that never shipped: its orders stay tests
+    expect(stage({ stage: 'failed' }, [{ storeId: 'kaiven', sku: 'KV-DHS', stage: 'live' }])).toBeNull()
   })
 })
 

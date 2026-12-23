@@ -32,6 +32,19 @@ describe('summarize', () => {
     expect(summarize({ ok: true, stores: [s] }).alert).toMatch(/no product page/)
   })
 
+  it('warns when a store’s products failed, even though its ads synced', () => {
+    const s = store('oorvia', true, [acct('Oorvia-1', '1', 'ok')])
+    expect(summarize({ ok: false, stores: [s], products: [{ store: 'kaiven', ok: false, error: 'HTTP 503' }] }).alert).toBe('Kaiven products: HTTP 503')
+    expect(summarize({ ok: true, stores: [s], products: [{ store: 'kaiven', ok: true }] }).alert).toBeNull()
+  })
+
+  it('reports a skipped product, but not one that just has no SKU yet', () => {
+    const s = store('oorvia', true, [acct('Oorvia-1', '1', 'ok')])
+    const withSkips = (skipped: string[]) => summarize({ ok: true, stores: [s], products: [{ store: 'oorvia', ok: true, result: { skipped } }] }).alert
+    expect(withSkips(['Follie (bakuchiol): no SKU'])).toBeNull()
+    expect(withSkips(['Follie (bakuchiol): no SKU', 'SKU A1 is on more than one product: X, Y'])).toBe('SKU A1 is on more than one product: X, Y')
+  })
+
   it('puts a real failure ahead of a data report', () => {
     const synced = store('kaiven', true, [acct('Kaiven', '3', 'ok')], ['Kaiven (3): an hourly row had no readable hour bucket'])
     const broken: StoreOutcome = { store: 'oorvia', ok: false, error: 'META_ACCESS_TOKEN is not set' }
