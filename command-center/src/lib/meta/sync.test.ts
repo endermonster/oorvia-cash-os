@@ -221,6 +221,19 @@ describe('syncMeta', () => {
     expect(r.ok).toBe(true) // a report about a campaign is not an account failure
   })
 
+  it('keeps a product assigned by hand when the ads lead to none, without reporting it, until they lead to a real one', async () => {
+    h.tables.cc_campaigns = [stored('dead', OORVIA1, 'serum'), stored('none', OORVIA1, 'serum'), stored('moved', OORVIA1, 'serum')]
+    h.graph.campaigns[OORVIA1] = ['dead', 'none', 'moved'].map((id) => ({ id, name: id, effective_status: 'ACTIVE' }))
+    h.graph.ads[OORVIA1] = [ad('dead', 'nonexistent'), { campaign_id: 'none', creative: { link_url: 'https://oorvia.com/' } }, ad('moved', 'new-handle')]
+    h.graph.days[OORVIA1] = [day('dead', '10'), day('none', '10'), day('moved', '10')]
+    const r = await syncMeta('oorvia', { since: '2026-11-01' })
+    const rows = upserts('cc_campaigns').flatMap((o) => o.rows!)
+    expect(rows.find((x) => x.campaign_id === 'dead')).not.toHaveProperty('landing_handle')
+    expect(rows.find((x) => x.campaign_id === 'none')).not.toHaveProperty('landing_handle')
+    expect(rows.find((x) => x.campaign_id === 'moved')).toHaveProperty('landing_handle', 'new-handle')
+    expect(r.skipped).toEqual([])
+  })
+
   it('reports a campaign linking to two products and one whose handle matches no product', async () => {
     h.graph.campaigns[OORVIA1] = [{ id: 'c1', name: 'two', effective_status: 'ACTIVE' }, { id: 'c2', name: 'orphan', effective_status: 'ACTIVE' }]
     h.graph.ads[OORVIA1] = [ad('c1', 'serum'), ad('c1', 'new-handle'), ad('c2', 'nonexistent')]

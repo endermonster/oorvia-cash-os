@@ -338,7 +338,7 @@ export const SYNC: SyncStatus = { metaMinutesAgo: 4, metaMinutesAgoByStore: { oo
 export const MOCK: Data = {
   now: NOW, today: TODAY, nowHour: NOW_HOUR, nowMinute: NOW_MINUTE, source: 'mock',
   stores: STORES, products: PRODUCTS, orders: ORDERS,
-  orderHours: ORDER_HOURS, orderHoursYesterday: ORDER_HOURS_YESTERDAY,
+  orderHours: ORDER_HOURS, orderHoursYesterday: ORDER_HOURS_YESTERDAY, cancelledOrders: [], uncostedLines: [],
   campaigns: CAMPAIGNS, campaignDays: CAMPAIGN_DAYS,
   campaignHours: CAMPAIGN_HOURS, campaignHoursYesterday: CAMPAIGN_HOURS_YESTERDAY,
   resolved: RESOLVED, recentOrders: RECENT_ORDERS,

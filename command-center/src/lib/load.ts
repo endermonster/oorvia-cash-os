@@ -14,8 +14,8 @@ import { monthlyRunRate, type FixedCost } from './pnl'
 import { estimateSettlements, LOOKBACK_DAYS, type SettlementEstimate } from './settlements'
 import { coverageChecks, SHIP_LAG_DAYS } from './vfulfill/shipments'
 import type {
-  AdAccountFunds, Campaign, CampaignDay, CampaignHour, CashPosition, OrderDay, OrderHour, OrderPayment, Product, ProductStage, RecentOrder, ResolvedDay,
-  Store, StoreId, SyncStatus,
+  AdAccountFunds, Campaign, CampaignDay, CampaignHour, CancelledOrder, CashPosition, OrderDay, OrderHour, OrderPayment, Product, ProductStage, RecentOrder, ResolvedDay,
+  Store, StoreId, SyncStatus, UncostedLine,
 } from './types'
 
 type Num = number | string
@@ -89,6 +89,31 @@ const orderAmounts = (r: OrderDayRow) => ({
   storeId: sid(r.store_id), sku: r.sku, payment: pay(r.payment),
   orders: n(r.orders), units: n(r.units), revenue: n(r.revenue), cogs: n(r.cogs), slabs500: n(r.slabs500), slabsKg: n(r.slabs_kg),
 })
+/** A timestamp's day and hour in India (UTC+5:30, no DST), as the order views compute them. */
+const istOf = (ts: string) => {
+  const s = new Date(Date.parse(ts) + 5.5 * 3_600_000).toISOString()
+  return { date: s.slice(0, 10), hour: Number(s.slice(11, 13)) }
+}
+
+type CancelledRow = { store_id: string; primary_sku: string | null; payment: string; gateways: string[] | null; total_paise: Num; placed_at: string }
+export const mapCancelled = (r: CancelledRow): CancelledOrder => ({ ...istOf(r.placed_at), storeId: sid(r.store_id), sku: r.primary_sku, payment: pay(r.payment), gateways: r.gateways ?? [], total: n(r.total_paise) / 100 })
+
+export type PlacedLine = { store_id: string; sku: string | null; shopify_product_id: Num | null; cc_orders: { placed_at: string } }
+/** Product lines with no cost starting on or before their order's day: the lines cc_order_facts reads as uncosted. */
+export function uncostedLines(lines: PlacedLine[], costs: CogsRow[]): UncostedLine[] {
+  const first = new Map<string, string>()
+  for (const c of costs) {
+    const k = `${c.store_id}:${c.sku}`
+    if (!first.has(k) || c.effective_from < first.get(k)!) first.set(k, c.effective_from)
+  }
+  return lines.flatMap((l) => {
+    if (l.sku === null && l.shopify_product_id === null) return [] // shipping, tips
+    const { date } = istOf(l.cc_orders.placed_at)
+    const from = l.sku === null ? undefined : first.get(`${l.store_id}:${l.sku}`)
+    return from !== undefined && from <= date ? [] : [{ date, storeId: sid(l.store_id), sku: l.sku }]
+  })
+}
+
 export const mapOrderDay = (r: OrderDayRow): OrderDay => ({ date: r.date, ...orderAmounts(r), ordersMissingCogs: n(r.orders_missing_cogs ?? 0) })
 export const mapOrderHour = (r: OrderHourRow): OrderHour => ({ hour: n(r.hour), ...orderAmounts(r) })
 
@@ -433,7 +458,7 @@ export async function loadData(now = new Date(), historyDays = HISTORY_DAYS): Pr
 
   // Cash and sync start with everything else, not after it: sync waits only for the store list.
   const storesRead = readStores(sb)
-  const [{ stores }, productRows, cogsRows, orders, ordersToday, ordersYesterday, campaignRows, campaignDays, campsToday, campsYesterday, resolved, recent, fixedRows, cash, sync] =
+  const [{ stores }, productRows, cogsRows, orders, ordersToday, ordersYesterday, campaignRows, campaignDays, campsToday, campsYesterday, resolved, recent, cancelled, fixedRows, cash, sync] =
     await Promise.all([
       storesRead,
       selectAll<ProductRow>(() => sb.from('cc_products').select('store_id, sku, name, price_paise, packed_weight_grams, handle, stage, live_since').order('store_id').order('sku')),
@@ -453,12 +478,21 @@ export async function loadData(now = new Date(), historyDays = HISTORY_DAYS): Pr
           if (error) throw new Error(error.message)
           return (data ?? []) as OrderRow[]
         }),
+      selectAll<CancelledRow>(() => sb.from('cc_orders').select('store_id, primary_sku, payment, gateways, total_paise, placed_at')
+        .not('cancelled_at', 'is', null).eq('is_test', false).gte('placed_at', `${since}T00:00:00+05:30`).order('store_id').order('order_name')),
       selectAll<{ store_id: string | null; name: string; amount_paise: Num; frequency: FixedCost['frequency']; start_date: string; end_date: string | null; gst_inclusive: boolean }>(
         () => sb.from('cc_fixed_costs').select('store_id, name, amount_paise, frequency, start_date, end_date, gst_inclusive').order('id'),
       ),
       readCash(sb, now),
       storesRead.then(({ stores: s, metaStoreIds }) => readSync(sb, s.map((x) => x.id), metaStoreIds, now)),
     ])
+
+  // A second read, but only while some order has no cost: normally none does.
+  const uncosted = orders.some((r) => n(r.orders_missing_cogs ?? 0) > 0)
+    ? uncostedLines(await selectAll<PlacedLine>(() => sb.from('cc_order_lines').select('store_id, sku, shopify_product_id, cc_orders!inner(placed_at)')
+      .gte('cc_orders.placed_at', `${since}T00:00:00+05:30`).is('cc_orders.cancelled_at', null).eq('cc_orders.is_test', false)
+      .order('store_id').order('order_name').order('line_no')), cogsRows)
+    : []
 
   const cogs = currentCogs(cogsRows, today)
   const runRatePaise = monthlyRunRate(fixedRows.map((r) => ({
@@ -472,6 +506,8 @@ export async function loadData(now = new Date(), historyDays = HISTORY_DAYS): Pr
     orders: orders.map(mapOrderDay),
     orderHours: ordersToday.map(mapOrderHour),
     orderHoursYesterday: ordersYesterday.map(mapOrderHour),
+    cancelledOrders: cancelled.map(mapCancelled),
+    uncostedLines: uncosted,
     campaigns: campaignRows.map((r) => mapCampaign(r, products)),
     campaignDays: campaignDays.map(mapCampaignDay),
     campaignHours: campsToday.map(mapCampaignHour),

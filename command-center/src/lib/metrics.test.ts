@@ -390,12 +390,15 @@ describe('orders missing a cost', () => {
     ORDERS.push(row)
     try {
       expect(storeStats('kaiven', week).ordersMissingCogs).toBe(2)
-      expect(storeStats('kaiven', week).missingCostSkus).toEqual([]) // this product has a cost today: not the one to fix
-      row.sku = 'GHOST-2'
-      expect(storeStats('kaiven', week).missingCostSkus).toEqual(['GHOST-2'])
     } finally {
       ORDERS.splice(ORDERS.indexOf(row), 1)
     }
+  })
+  it('names the uncosted line, an add-on included, and says when it is not set up', () => {
+    const day = addDays(TODAY, -1)
+    const s = createMetrics({ ...MOCK, uncostedLines: [{ date: day, storeId: 'kaiven', sku: 'ADD-ON' }, { date: day, storeId: 'oorvia', sku: 'OTHER' }, { date: addDays(TODAY, -40), storeId: 'kaiven', sku: 'OLD' }] }).storeStats('kaiven', resolvePeriod('7d'))
+    expect(s.missingCostSkus).toEqual(['ADD-ON'])
+    expect(s.unknownSkus).toEqual(['ADD-ON'])
   })
 })
 
@@ -430,6 +433,32 @@ describe('test orders (taken before the product ships)', () => {
 
   it('a product past testing with no date ships all its orders', () => {
     expect(stats(at({ stage: 'failed', liveSince: '' })).testOrders).toBe(0)
+  })
+})
+
+describe('cancelled orders', () => {
+  const at = (date: string, payment: 'cod' | 'prepaid', gateways: string[] = []) => createMetrics({ ...MOCK, cancelledOrders: [{ date, hour: 0, storeId: 'kaiven', sku: 'KV-DHS', payment, gateways, total: 1500 }] })
+  const week = resolvePeriod('7d')
+  it('cost their checkout fee, and the gateway fee when prepaid, and count as no sale', () => {
+    for (const [payment, fee] of [['cod', 30], ['prepaid', 60]] as const) {
+      const x = at(addDays(TODAY, -1), payment), s = x.storeStats('kaiven', week), before = storeStats('kaiven', week)
+      expect(before.contribution - s.contribution).toBeCloseTo(fee, 6)
+      expect([s.orders, s.revenue, s.roas]).toEqual([before.orders, before.revenue, before.roas])
+      expect(series(['kaiven'], week).at(-1)!.cumProfit - x.series(['kaiven'], week).at(-1)!.cumProfit).toBeCloseTo(fee, 6)
+      expect(m.productStats(productOf('kaiven', 'KV-DHS'), week).contribution - x.productStats(productOf('kaiven', 'KV-DHS'), week).contribution).toBeCloseTo(fee, 6)
+    }
+  })
+  it('uses Cashfree’s own rate, as Money does, and the per-order split carries the fee', () => {
+    const x = at(addDays(TODAY, -1), 'prepaid', ['Cashfree Payments'])
+    expect(storeStats('kaiven', week).contribution - x.storeStats('kaiven', week).contribution).toBeCloseTo(1500 * 0.045, 6)
+    const s = x.productStats(productOf('kaiven', 'KV-DHS'), week)
+    expect(s.split!.left * s.orders - s.spend).toBeCloseTo(s.contributionIfShipped, 4)
+    expect(s.split!.notDelivered + s.split!.gst + s.split!.goods + s.split!.fees + s.split!.left).toBeCloseTo(s.split!.order, 6)
+  })
+  it('today too, in the hour it was placed', () => {
+    const today = resolvePeriod('today'), x = at(TODAY, 'cod')
+    expect(storeStats('kaiven', today).contribution - x.storeStats('kaiven', today).contribution).toBeCloseTo(30, 6)
+    expect(series(['kaiven'], today).at(-1)!.cumProfit - x.series(['kaiven'], today).at(-1)!.cumProfit).toBeCloseTo(30, 6)
   })
 })
 

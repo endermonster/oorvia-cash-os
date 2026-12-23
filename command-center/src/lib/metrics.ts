@@ -6,9 +6,12 @@ import {
   blendedBreakeven, breakeven, breaksEven, fromCpa, noBreakevenText, roasZone, SHEET_ASSUMPTIONS, type Assumptions, type Breakeven, type RoasZone,
 } from './calculator'
 import { addDays } from './dates'
+import { gatewayRate } from './pnl'
 import { fundsFresh, fundsMessage } from './meta/funds-level'
 import type { Data } from './data'
-import type { CampaignDay, OrderDay, PaymentType, ResolvedDay, Store, StoreId } from './types'
+import type {
+  CampaignDay, CancelledOrder, OrderDay, OrderPayment, PaymentType, Product, ResolvedDay, Store, StoreId,
+} from './types'
 
 export type PeriodId = 'today' | '7d' | '30d' | 'month' | '90d' | '365d' | 'custom'
 /** The periods every tab's switch offers. */
@@ -136,8 +139,8 @@ function add(t: Totals, r: Totals) {
   return t
 }
 
-/** Shopify orders and Meta spend for the same stores and dates. Orders keep their date: it decides which were tests. */
-type Slice = { orders: (OrderRow & { date: string })[]; spend: SpendRow[] }
+/** Shopify orders and Meta spend for the same stores and dates. Orders keep their date: it decides which were tests. `cancelled` counts for its fees only. */
+type Slice = { orders: (OrderRow & { date: string })[]; spend: SpendRow[]; cancelled: (CancelledOrder & { share?: number })[] }
 
 function totalsOf(s: Slice): Totals {
   const t = zero()
@@ -176,9 +179,24 @@ export type StoreStats = Totals & {
   unknownSkus: string[]
   /** Orders in the period with a line item that had no cost on record: profit is overstated. */
   ordersMissingCogs: number
-  /** Which products those are: SKUs of such orders that have no cost today, or are not set up at all. */
+  /** The items behind them, add-ons included: every SKU ordered on a day it had no cost. */
   missingCostSkus: string[]
   prev: Totals & { roas: number | null; cpm: number | null; contribution: number }
+}
+
+/** Where one average order's money goes, ₹ per order placed; the five parts add up to `order`. */
+export type OrderSplit = { order: number; notDelivered: number; gst: number; goods: number; fees: number; left: number }
+
+/** One product (store, SKU) in a period, judged as its store is. */
+export type ProductStats = {
+  product: Product
+  orders: number; codOrders: number; unknownPayOrders: number; units: number; revenue: number; spend: number
+  roas: number | null; economics: SkuEconomics | null; zone: RoasZone | null
+  contribution: number; contributionIfShipped: number; testOrders: number; ordersMissingCogs: number
+  /** Null without orders. `left` is what an order can spend on ads before it loses money. */
+  split: OrderSplit | null
+  /** Every closed shipment on record, whatever the period. */
+  closed: Closed
 }
 
 /**
@@ -512,18 +530,22 @@ export function createMetrics(d: Data) {
     return p.liveSince ? o.date < p.liveSince : p.stage === 'testing'
   }
 
-  /** A test order is never delivered: no revenue, COGS or shipping, only the fees Money charges every order. */
-  function testOrderFees(o: OrderRow): number {
-    const a = assumptionsFor(o.storeId)
-    return o.revenue * (a.checkoutPct + (o.payment === 'prepaid' ? a.gatewayPct : 0))
+  /** What Money charges every order, delivered or not: checkout on its value, and the gateway when it was prepaid. */
+  function orderFees(storeId: StoreId, payment: OrderPayment, value: number, gateways: string[] = []): number {
+    const a = assumptionsFor(storeId)
+    return value * (a.checkoutPct + (payment === 'prepaid' ? gatewayRate(gateways, a.gatewayPct) : 0))
   }
+  const cancelledFees = (s: Slice) => s.cancelled.reduce((sum, c) => sum + orderFees(c.storeId, c.payment, c.total, c.gateways) * (c.share ?? 1), 0)
 
   const contributionOf = (s: Slice, ifShipped = false) =>
-    s.orders.reduce((sum, o) => sum + (!ifShipped && isTest(o) ? -testOrderFees(o) : profitBeforeAds(o)), 0) - s.spend.reduce((sum, c) => sum + c.spend, 0)
+    s.orders.reduce((sum, o) => sum + (!ifShipped && isTest(o) ? -orderFees(o.storeId, o.payment, o.revenue) : profitBeforeAds(o)), 0)
+    - cancelledFees(s)
+    - s.spend.reduce((sum, c) => sum + c.spend, 0)
 
   const sliceIn = (storeIds: StoreId[], from: string, to: string): Slice => ({
     orders: d.orders.filter((r) => storeIds.includes(r.storeId) && r.date >= from && r.date <= to),
     spend: d.campaignDays.filter((r) => storeIds.includes(r.storeId) && r.date >= from && r.date <= to),
+    cancelled: d.cancelledOrders.filter((r) => storeIds.includes(r.storeId) && r.date >= from && r.date <= to),
   })
 
   /**
@@ -542,6 +564,7 @@ export function createMetrics(d: Data) {
     return {
       orders: d.orderHoursYesterday.filter((r) => storeIds.includes(r.storeId) && elapsed(r.hour) > 0).map((r) => ({ ...scaleOrder(r, elapsed(r.hour)), date: p.prevFrom })),
       spend: d.campaignHoursYesterday.filter((r) => storeIds.includes(r.storeId) && elapsed(r.hour) > 0).map((r) => scaleSpend(r, elapsed(r.hour))),
+      cancelled: d.cancelledOrders.filter((r) => storeIds.includes(r.storeId) && r.date === p.prevFrom && elapsed(r.hour) > 0).map((r) => ({ ...r, share: elapsed(r.hour) })),
     }
   }
 
@@ -553,6 +576,7 @@ export function createMetrics(d: Data) {
     const prev = prevSlice([storeId], p)
     const pt = totalsOf(prev)
     const roas = ratio(t.revenue, t.spend)
+    const uncosted = [...new Set(d.uncostedLines.filter((r) => r.storeId === storeId && r.date >= p.from && r.date <= p.to).map((r) => r.sku ?? '(no SKU)'))].sort()
     return {
       ...t, store, economics, roas,
       zone: roas === null || economics === null ? null : roasZone(roas, economics),
@@ -563,10 +587,9 @@ export function createMetrics(d: Data) {
       testOrders: slice.orders.filter(isTest).reduce((sum, r) => sum + r.orders, 0),
       contributionIfShipped: contributionOf(slice, true),
       unmappedSpend: slice.spend.filter((r) => r.sku === null).reduce((sum, r) => sum + r.spend, 0),
-      unknownSkus: [...new Set(slice.orders.map((r) => r.sku))].filter((sku) => !d.products.some((x) => x.storeId === storeId && x.sku === sku)).sort(),
+      unknownSkus: [...new Set([...slice.orders.map((r) => r.sku), ...uncosted])].filter((sku) => !d.products.some((x) => x.storeId === storeId && x.sku === sku)).sort(),
       ordersMissingCogs: slice.orders.reduce((sum, r) => sum + (r.ordersMissingCogs ?? 0), 0),
-      missingCostSkus: [...new Set(slice.orders.filter((r) => (r.ordersMissingCogs ?? 0) > 0).map((r) => r.sku))]
-        .filter((sku) => (d.products.find((x) => x.storeId === storeId && x.sku === sku)?.cogs ?? null) === null).sort(),
+      missingCostSkus: uncosted,
       prev: {
         ...pt,
         roas: ratio(pt.revenue, pt.spend),
@@ -574,6 +597,57 @@ export function createMetrics(d: Data) {
         contribution: contributionOf(prev),
       },
     }
+  }
+
+  function productStats(product: Product, p: Period): ProductStats {
+    const mine = (r: { storeId: StoreId; sku: string | null }) => r.storeId === product.storeId && r.sku === product.sku
+    const all = sliceIn([product.storeId], p.from, p.to)
+    const slice: Slice = { orders: all.orders.filter(mine), spend: all.spend.filter(mine), cancelled: all.cancelled.filter(mine) }
+    const t = totalsOf(slice)
+    const economics = skuEconomics(product.storeId, product.sku)
+    const roas = ratio(t.revenue, t.spend)
+    const closed = d.resolved.filter(mine).reduce((c, r) => ({ delivered: c.delivered + r.delivered, rto: c.rto + r.rto }), { delivered: 0, rto: 0 })
+    return {
+      product, economics, roas, closed,
+      orders: t.orders, codOrders: t.codOrders, unknownPayOrders: t.unknownPayOrders, revenue: t.revenue, spend: t.spend,
+      units: slice.orders.reduce((s, r) => s + r.units, 0),
+      zone: roas === null || economics === null ? null : roasZone(roas, economics),
+      contribution: contributionOf(slice),
+      contributionIfShipped: contributionOf(slice, true),
+      testOrders: slice.orders.filter(isTest).reduce((s, r) => s + r.orders, 0),
+      ordersMissingCogs: slice.orders.reduce((s, r) => s + (r.ordersMissingCogs ?? 0), 0),
+      split: splitOf(slice),
+    }
+  }
+
+  /** The profit estimate, opened up: the same delivery rates and costs profitBeforeAds uses, as shares of an average order. Fees on cancelled orders are spread over the ones that stand. */
+  function splitOf(slice: Slice): OrderSplit | null {
+    const { orders } = slice
+    const n = orders.reduce((s, r) => s + r.orders, 0)
+    if (n === 0) return null
+    const { gstRate } = SHEET_ASSUMPTIONS
+    let revenue = 0, arrives = 0, goods = 0, left = -cancelledFees(slice)
+    for (const r of orders) {
+      // No known payment at all: the same worse-of-the-two profitBeforeAds takes.
+      const worse = () => (profitBeforeAds({ ...r, payment: 'cod' }) <= profitBeforeAds({ ...r, payment: 'prepaid' }) ? 1 : 0)
+      const cod = r.payment === 'unknown' ? codShare(r.storeId, r.sku).value ?? worse() : r.payment === 'cod' ? 1 : 0
+      const rate = cod * deliveryRate(r.storeId, r.sku, 'cod').value + (1 - cod) * deliveryRate(r.storeId, r.sku, 'prepaid').value
+      revenue += r.revenue
+      arrives += r.revenue * rate
+      goods += r.cogs * rate
+      left += profitBeforeAds(r)
+    }
+    const gst = (arrives * gstRate) / (1 + gstRate)
+    return { order: revenue / n, notDelivered: (revenue - arrives) / n, gst: gst / n, goods: goods / n, fees: (arrives - gst - goods - left) / n, left: left / n }
+  }
+
+  /** Campaigns that spent in the period but whose ads lead to no product: their spend is in the store, in no product. */
+  function unmatchedCampaigns(storeIds: StoreId[], p: Period) {
+    const spend = new Map<string, number>()
+    for (const r of sliceIn(storeIds, p.from, p.to).spend) {
+      if (r.sku === null && r.spend > 0) spend.set(r.campaignId, (spend.get(r.campaignId) ?? 0) + r.spend)
+    }
+    return d.campaigns.filter((c) => spend.has(c.id)).map((c) => ({ ...c, spend: spend.get(c.id)! })).sort((a, b) => b.spend - a.spend)
   }
 
   function portfolio(p: Period, storeIds: StoreId[] = d.stores.map((s) => s.id)): Portfolio {
@@ -638,11 +712,12 @@ export function createMetrics(d: Data) {
     if (p.id === 'today') {
       const orders = d.orderHours.filter(inStores).map((h) => ({ ...h, date: TODAY }))
       const spend = d.campaignHours.filter(inStores)
-      const hours = [...new Set([...orders, ...spend].map((h) => h.hour))].sort((a, b) => a - b)
+      const cancelled = d.cancelledOrders.filter((r) => inStores(r) && r.date === TODAY)
+      const hours = [...new Set([...orders, ...spend, ...cancelled].map((h) => h.hour))].sort((a, b) => a - b)
       buckets = hours.map((hour) => ({
         key: String(hour),
         label: hourLabel(hour),
-        ...bucket({ orders: orders.filter((h) => h.hour === hour), spend: spend.filter((h) => h.hour === hour) }),
+        ...bucket({ orders: orders.filter((h) => h.hour === hour), spend: spend.filter((h) => h.hour === hour), cancelled: cancelled.filter((h) => h.hour === hour) }),
       }))
       const yesterday = d.orderHoursYesterday.filter(inStores)
       prev = buckets.map((b) => yesterday.filter((h) => h.hour <= Number(b.key)).reduce((s, h) => s + h.revenue * elapsed(h.hour), 0))
@@ -651,12 +726,13 @@ export function createMetrics(d: Data) {
       const byDay = new Map<string, Slice>()
       const dayOf = (day: string) => {
         let s = byDay.get(day)
-        if (!s) byDay.set(day, (s = { orders: [], spend: [] }))
+        if (!s) byDay.set(day, (s = { orders: [], spend: [], cancelled: [] }))
         return s
       }
       for (const r of d.orders) if (r.date >= p.prevFrom && r.date <= p.to && inStores(r)) dayOf(r.date).orders.push(r)
       for (const r of d.campaignDays) if (r.date >= p.prevFrom && r.date <= p.to && inStores(r)) dayOf(r.date).spend.push(r)
-      const none: Slice = { orders: [], spend: [] }
+      for (const r of d.cancelledOrders) if (r.date >= p.prevFrom && r.date <= p.to && inStores(r)) dayOf(r.date).cancelled.push(r)
+      const none: Slice = { orders: [], spend: [], cancelled: [] }
       const days: string[] = []
       for (let day = p.from; day <= p.to; day = addDays(day, 1)) days.push(day)
       buckets = days.map((day) => ({ key: day, label: fmtDay(day), ...bucket(byDay.get(day) ?? none) }))
@@ -910,7 +986,7 @@ export function createMetrics(d: Data) {
   }
 
   return {
-    yesterdayHoursComplete, resolvePeriod, deliveryRate, deliveryTable, codShare, skuEconomics, storeEconomics, profitBeforeAds, borrowedRates, rateSources, storeStats, portfolio,
+    yesterdayHoursComplete, resolvePeriod, deliveryRate, deliveryTable, codShare, skuEconomics, storeEconomics, profitBeforeAds, borrowedRates, rateSources, storeStats, productStats, unmatchedCampaigns, portfolio,
     series, calls, adsStopped, cash, gst, ownerShare, sync, campaigns, recentOrders, resolvedCounts, minutesAgo, relevantProducts,
     products: d.products, stores: d.stores, storeById, productOf,
     /** True when the store has never had a successful Meta sync, so "no ads" would really mean "no data". */

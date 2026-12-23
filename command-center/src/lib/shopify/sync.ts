@@ -191,10 +191,11 @@ async function runProducts(storeId: string, dryRun: boolean, deadlineAt?: number
 
 // ── Orders ───────────────────────────────────────────────────────────────────
 
-const lineFields = 'nodes { id sku currentQuantity originalUnitPriceSet { shopMoney { amount } } product { id } variant { sku } } pageInfo { hasNextPage endCursor }'
+const lineFields = 'nodes { id sku quantity currentQuantity originalUnitPriceSet { shopMoney { amount } } product { id } variant { sku } } pageInfo { hasNextPage endCursor }'
 const orderFields = (lines: number) => `
   id name createdAt updatedAt cancelledAt test tags
   currentTotalPriceSet { shopMoney { amount } }
+  totalPriceSet { shopMoney { amount } }
   paymentGatewayNames
   shippingAddress { city province zip }
   customAttributes { key value }

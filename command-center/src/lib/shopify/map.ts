@@ -12,6 +12,8 @@ export type GqlLine = {
   id: string
   sku: string | null
   currentQuantity: number
+  /** As ordered. Read for a cancelled order only: cancelling sets currentQuantity to 0. */
+  quantity?: number
   originalUnitPriceSet: Money
   product: { id: string } | null
   variant: { sku: string | null } | null
@@ -26,6 +28,8 @@ export type GqlOrder = {
   test: boolean
   tags: string[]
   currentTotalPriceSet: Money
+  /** Before refunds and cancellation. Read for a cancelled order only: cancelling sets the current total to 0. */
+  totalPriceSet?: Money
   paymentGatewayNames: string[]
   shippingAddress: { city: string | null; province: string | null; zip: string | null } | null
   customAttributes: { key: string; value: string | null }[]
@@ -137,20 +141,32 @@ export function tallyGateways(lists: string[][], all = false): Record<string, nu
 }
 
 /**
+ * A cancelled order worth more than this is a prank, not a sale: ₹1 lakh, where real ones run to a few thousand. Two
+ * placed on Kaiven on 16 Dec 2026, for 10,000 and 10 lakh units, came to ₹151 crore; 2% of that is not a fee anyone paid.
+ */
+export const JUNK_ORDER_PAISE = 1_00_000_00
+
+/**
  * One order and its lines. `productIdToSku` maps numeric Shopify product ids to the SKU in cc_products,
  * to resolve a blank variant SKU. Lines with currentQuantity 0 (removed or fully refunded) are dropped.
+ * A cancelled order keeps the value and lines it was placed with: checkout still charges its fee on them. Not a junk
+ * one (JUNK_ORDER_PAISE): it counts as ₹0 with no lines.
  */
 export function mapOrder(
   storeId: string,
   o: GqlOrder,
   productIdToSku: ReadonlyMap<string, string>,
 ): { order: OrderRowOut; lines: LineRowOut[] } {
-  const live = o.lineItems.nodes.filter((l) => l.currentQuantity > 0)
+  const placedFor = o.cancelledAt === null || !o.totalPriceSet ? null : paise(o.totalPriceSet.shopMoney.amount)
+  const junk = placedFor !== null && placedFor > JUNK_ORDER_PAISE
+  const cancelled = placedFor !== null && !junk
+  const qtyOf = (l: GqlLine) => (cancelled ? l.quantity ?? l.currentQuantity : l.currentQuantity)
+  const live = junk ? [] : o.lineItems.nodes.filter((l) => qtyOf(l) > 0)
   const lines: LineRowOut[] = live.map((l, i) => {
     const own = clean(l.sku) ?? clean(l.variant?.sku)
     const sku = own ?? (l.product ? productIdToSku.get(gidNum(l.product.id)) ?? null : null)
     return {
-      line_no: i + 1, sku, qty: l.currentQuantity, unit_price_paise: paise(l.originalUnitPriceSet.shopMoney.amount),
+      line_no: i + 1, sku, qty: qtyOf(l), unit_price_paise: paise(l.originalUnitPriceSet.shopMoney.amount),
       shopify_product_id: l.product ? Number(gidNum(l.product.id)) : null,
     }
   })
@@ -171,7 +187,7 @@ export function mapOrder(
       placed_at: o.createdAt,
       payment: isCod(o.paymentGatewayNames) ? 'cod' : 'prepaid',
       gateways: o.paymentGatewayNames,
-      total_paise: paise(o.currentTotalPriceSet.shopMoney.amount),
+      total_paise: junk ? 0 : cancelled ? placedFor : paise(o.currentTotalPriceSet.shopMoney.amount),
       primary_sku: primary?.sku ?? null,
       cancelled_at: o.cancelledAt,
       // Shopify only sets `test` for test-gateway orders; a hand-made COD test order is tagged "test" instead.

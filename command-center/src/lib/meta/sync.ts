@@ -213,6 +213,7 @@ async function runAccount(ctx: Ctx, account: AdAccount, out: MetaResult): Promis
     const handles = resolveHandles(ads, ctx.shopifyDomain)
 
     // landing_handle is set only when resolved to exactly one handle (after aliases); otherwise the stored value stays.
+    // A stored handle of a real product (assigned by hand on /products, say) is never replaced by one that matches none.
     // Campaigns that had spend in the window and cannot be tied to a product of this store are reported.
     for (const c of byId.values()) {
       const who = `campaign "${c.name}" (${c.campaign_id}) in ${account.name}`
@@ -222,13 +223,16 @@ async function runAccount(ctx: Ctx, account: AdAccount, out: MetaResult): Promis
         continue
       }
       const h: HandleResult = canonicalize(handles.get(c.campaign_id) ?? { kind: 'none' }, ctx.aliases, ctx.productHandles)
-      if (h.kind === 'one') c.landing_handle = h.handle
+      const kept = storedById.get(c.campaign_id)
+      const tied = !!kept && ctx.productHandles.has(applyAlias(kept, ctx.aliases, ctx.productHandles))
+      if (h.kind === 'one' && (ctx.productHandles.has(h.handle) || !tied)) c.landing_handle = h.handle
       else {
         // Not re-read (no spend, handle already stored): a stored handle that has since been renamed still moves to the new one.
         const old = storedById.get(c.campaign_id)
         if (old && applyAlias(old, ctx.aliases, ctx.productHandles) !== old) c.landing_handle = applyAlias(old, ctx.aliases, ctx.productHandles)
       }
       if (!spent) continue
+      if (tied && (h.kind === 'none' || (h.kind === 'one' && !ctx.productHandles.has(h.handle)))) continue // its spend has a product
       if (h.kind === 'none') out.skipped.push(`${who} has spend but its ads link to no product page`)
       else if (h.kind === 'ambiguous') out.skipped.push(`${who} links to ${h.handles.length} products: ${h.handles.join(', ')}`)
       else if (!ctx.productHandles.has(c.landing_handle!)) out.skipped.push(`${who} links to /products/${c.landing_handle}, which matches no product of ${storeId}`)

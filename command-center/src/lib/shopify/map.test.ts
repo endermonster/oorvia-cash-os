@@ -46,6 +46,24 @@ describe('mapOrder', () => {
     expect(mapOrder('kaiven', order({ paymentGatewayNames: ['manual'] }), noMap).order.payment).toBe('cod')
   })
 
+  it('keeps what a cancelled order was placed for, though Shopify zeroes its current total and lines', () => {
+    const zeroed = {
+      currentTotalPriceSet: { shopMoney: { amount: '0.00' } }, totalPriceSet: { shopMoney: { amount: '2998.00' } },
+      lineItems: { nodes: [line({ currentQuantity: 0, quantity: 2 })] },
+    }
+    const gone = mapOrder('kaiven', order({ ...zeroed, cancelledAt: '2026-11-18T10:00:00Z' }), noMap)
+    expect(gone.order).toMatchObject({ total_paise: 299800, primary_sku: 'KV-DHS', cancelled_at: '2026-11-18T10:00:00Z' })
+    expect(gone.lines).toMatchObject([{ sku: 'KV-DHS', qty: 2 }])
+    // A prank order (1,000,000 units on 16 Dec 2026) stays at nothing.
+    const junk = mapOrder('kaiven', order({ cancelledAt: '2026-12-17T10:00:00Z', totalPriceSet: { shopMoney: { amount: '1498998502.0' } } }), noMap)
+    expect(junk.order).toMatchObject({ total_paise: 0, primary_sku: null })
+    expect(junk.lines).toEqual([])
+    // Refunded, not cancelled: the current figures stand.
+    const refunded = mapOrder('kaiven', order(zeroed), noMap)
+    expect(refunded.order.total_paise).toBe(0)
+    expect(refunded.lines).toEqual([])
+  })
+
   it('rounds the total to paise', () => {
     expect(mapOrder('kaiven', order({ currentTotalPriceSet: { shopMoney: { amount: '1399.10' } } }), noMap).order.total_paise).toBe(139910)
   })

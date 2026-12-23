@@ -1,4 +1,5 @@
 import { ChevronRight } from 'lucide-react'
+import Link from 'next/link'
 import { Suspense } from 'react'
 import { SettingsForm } from '@/components/SettingsForm'
 import { Skeleton } from '@/components/Skeleton'
@@ -8,14 +9,14 @@ import { requireUser } from '@/lib/auth/server'
 import { getChrome } from '@/lib/data'
 import { istNow } from '@/lib/dates'
 import { inr } from '@/lib/metrics'
-import { readView } from '@/lib/nav'
+import { href, readView } from '@/lib/nav'
 import { addMonths } from '@/lib/pnl'
-import { FIRST_COST_FROM, GST_KIND_LABEL, GST_KINDS, STAGE_LABEL, STAGES } from '@/lib/settings'
-import { loadSettings, type SettingsProduct, type SettingsRun } from '@/lib/settings-load'
+import { GST_KIND_LABEL, GST_KINDS } from '@/lib/settings'
+import { loadSettings, type SettingsRun } from '@/lib/settings-load'
 import type { StoreId } from '@/lib/types'
 import {
-  addCapital, addFixedCost, addGstEntry, deleteCapital, deleteCogs, deleteFixedCost, deleteGstCredit, deleteGstEntry, endFixedCost, importVf,
-  saveBank, saveCogs, saveGstCredit, saveRepaid, saveStage,
+  addCapital, addFixedCost, addGstEntry, deleteCapital, deleteFixedCost, deleteGstCredit, deleteGstEntry, endFixedCost, importVf,
+  saveBank, saveGstCredit, saveRepaid,
 } from './actions'
 
 /** The vFulfill import reads every order and shipment; give its action room (seconds). */
@@ -86,7 +87,7 @@ async function Settings({ searchParams }: { searchParams: PageProps<'/settings'>
       <TopBar view={view} d={d} />
       <main className="mx-auto max-w-[1536px] space-y-3 px-3 pb-6 pt-3 sm:px-4">
         <div className="px-2 py-3"><h1 className="text-3xl font-extrabold tracking-tight text-ink">Settings</h1>
-        <p className="mt-2 max-w-[80ch] text-sm text-ink-3">What only you can tell the dashboard: bank balance, vFulfill exports, product costs and stages, fixed costs, GST, capital &amp; loans.</p></div>
+        <p className="mt-2 max-w-[80ch] text-sm text-ink-3">What only you can tell the dashboard: bank balance, vFulfill exports, fixed costs, GST, capital &amp; loans. Product costs and stages are on <Link href={href('/products', view)} className="text-ink-2 underline hover:text-ink">Products</Link>.</p></div>
 
         {d.source !== 'supabase' ? (
           <p className="glass p-5 text-ink-2">Settings edits real data only: set DATA_SOURCE=supabase.</p>
@@ -94,7 +95,7 @@ async function Settings({ searchParams }: { searchParams: PageProps<'/settings'>
           <p className="glass p-5 text-ink-2">{error}</p>
         ) : (
           <>
-            <nav aria-label="Settings sections" className="glass flex flex-wrap gap-2 p-3">{[['bank-h', 'Bank balance'], ['vf-h', 'vFulfill'], ['prod-h', 'Products'], ['fixed-h', 'Fixed costs'], ['gst-h', 'GST'], ['capital-h', 'Capital & loans']].map(([id, title]) => <a key={id} href={`#${id}`} className="glass-pill px-3 py-2 text-sm text-ink-2 hover:text-ink">{title}</a>)}</nav><Section id="bank-h" title="Bank balance" note="Counts in All VXP cash only (one account for every store). The newest date wins; a second entry on the same day replaces the first.">
+            <nav aria-label="Settings sections" className="glass flex flex-wrap gap-2 p-3">{[['bank-h', 'Bank balance'], ['vf-h', 'vFulfill'], ['fixed-h', 'Fixed costs'], ['gst-h', 'GST'], ['capital-h', 'Capital & loans']].map(([id, title]) => <a key={id} href={`#${id}`} className="glass-pill px-3 py-2 text-sm text-ink-2 hover:text-ink">{title}</a>)}</nav><Section id="bank-h" title="Bank balance" note="Counts in All VXP cash only (one account for every store). The newest date wins; a second entry on the same day replaces the first.">
               <p className="text-ink">
                 {s.bank[0] ? <>Latest <span className="font-semibold">{rs(s.bank[0].amountPaise)}</span> on {day(s.bank[0].enteredOn)}{s.bank[0].note ? ` · ${s.bank[0].note}` : ''}</> : 'No balance entered yet.'}
               </p>
@@ -115,10 +116,6 @@ async function Settings({ searchParams }: { searchParams: PageProps<'/settings'>
                 <label className={labelCls}>Transactions export<input name="transactions" type="file" accept=".csv,text/csv" className="h-10 text-sm text-ink-2 file:mr-3 file:h-10 file:cursor-pointer file:rounded-xl file:border file:border-line-strong file:bg-raised file:px-4 file:text-sm file:font-semibold file:text-ink hover:file:bg-ground" /></label>
                 <label className="flex h-10 items-center gap-2 text-sm text-ink"><input name="check" type="checkbox" defaultChecked className="size-4" />Check only</label>
               </SettingsForm>
-            </Section>
-
-            <Section id="prod-h" title="Products" note={<>Cost is ex-GST, per unit, from the date given; breakeven uses today&apos;s, past orders the one in force on their date. Shopify&apos;s “cost per item” also writes here when it differs, every morning and on Sync now, so change it in Shopify too. Products with no cost come first. Orders placed before a product’s “Ships from” date are tests: they earn ₹0 in projected profit, while their ads and fees count. A Testing product with no date is all tests.</>}>
-              <div className="-mx-3 space-y-4">{[...s.products].sort((a, b) => Number(costToday(a, today) !== null) - Number(costToday(b, today) !== null)).map((p) => <ProductCard key={`${p.storeId}:${p.sku}`} p={p} today={today} storeName={storeName} />)}</div>
             </Section>
 
             <Section id="fixed-h" title="Fixed costs" note="Monthly costs bill on their start date's day each month until the end date, quarterly ones every third month from their start; one-time costs land on their date. A store's costs count in that store's P&L; shared ones (no store) in All VXP only. End a cost that stopped; delete only one entered by mistake.">
@@ -321,59 +318,4 @@ async function Settings({ searchParams }: { searchParams: PageProps<'/settings'>
 function RunText({ r }: { r: SettingsRun | null }) {
   if (!r) return <span className="text-warn">never</span>
   return <span className={r.ok ? 'text-ink' : 'text-warn'}>{when(r.finishedAt)}{r.ok ? '' : ' (with skipped rows)'}</span>
-}
-
-const costToday = (p: SettingsProduct, today: string) => [...p.costs].reverse().find((c) => c.effectiveFrom <= today) ?? null
-
-function ProductCard({ p, today, storeName }: { p: SettingsProduct; today: string; storeName: (id: string) => string }) {
-  const current = costToday(p, today)
-  const future = p.costs.filter((c) => c.effectiveFrom > today)
-  return (
-    <div className="glass-row p-3">
-      <div className="flex flex-wrap items-baseline justify-between gap-3">
-        <p className="flex items-start gap-2 font-semibold text-ink">
-          <span className="flex h-lh items-center"><StoreDot id={p.storeId as StoreId} /></span>
-          <span className="min-w-0">{p.name}<span className="ml-2 text-sm font-normal text-ink-3">{p.sku} · {storeName(p.storeId)} · {rs(p.pricePaise)}</span></span>
-        </p>
-        <SettingsForm action={saveStage} submit="Set stage" tone="quiet" className="flex flex-wrap items-center gap-2">
-          <input type="hidden" name="store" value={p.storeId} />
-          <input type="hidden" name="sku" value={p.sku} />
-          <select name="stage" defaultValue={p.stage} aria-label={`Stage of ${p.name}`} className={`${inputCls} py-1.5 [&_option]:bg-raised`}>
-            {STAGES.map((st) => <option key={st} value={st}>{STAGE_LABEL[st]}</option>)}
-          </select>
-          <label className="flex items-center gap-2 text-sm text-ink-3">Ships from<input name="ships" type="date" defaultValue={p.shipsFrom ?? ''} className={`${inputCls} py-1.5`} /></label>
-        </SettingsForm>
-      </div>
-      {p.stage === 'testing' && !p.shipsFrom && <p className="mt-2 text-sm text-ink-3">Test: its orders earn ₹0 in projected profit. When stock lands, set it Live with the date orders start shipping.</p>}
-      <p className={`mt-2 text-sm ${current ? 'text-ink-2' : 'text-warn'}`}>
-        {current ? <>Cost today <span className="font-semibold text-ink">{rs(current.cogsPaise)}</span> ex-GST, since {day(current.effectiveFrom)}</> : 'No cost on record: breakeven and profit can’t be worked out for it.'}
-        {future.length ? ` · then ${future.map((c) => `${rs(c.cogsPaise)} from ${day(c.effectiveFrom)}`).join(', ')}` : ''}
-      </p>
-      <div className="mt-4 flex flex-wrap items-start gap-x-10 gap-y-4">
-        <SettingsForm action={saveCogs} submit="Save cost" className="flex flex-wrap items-end gap-3">
-          <input type="hidden" name="store" value={p.storeId} />
-          <input type="hidden" name="sku" value={p.sku} />
-          <label className={labelCls}>New cost (₹, ex-GST)<input name="cogs" required inputMode="decimal" placeholder={current ? rupees(current.cogsPaise) : '300'} className={`${inputCls} w-36`} /></label>
-          <label className={labelCls}>From<input name="from" type="date" required defaultValue={p.costs.length > 0 ? today : FIRST_COST_FROM} className={inputCls} /></label>
-        </SettingsForm>
-        {p.costs.length > 0 ? (
-          <Disclosure label={`History (${p.costs.length})`} className="text-sm">
-            <ul className="mt-2 space-y-2">
-              {[...p.costs].reverse().map((c) => (
-                <li key={c.effectiveFrom} className="flex flex-wrap items-center gap-3">
-                  <span className="w-28 text-ink-2">{day(c.effectiveFrom)}</span>
-                  <span className="w-24 text-right text-ink tabular-nums">{rs(c.cogsPaise)}</span>
-                  <SettingsForm action={deleteCogs} submit="Remove" tone="danger" className="flex items-center gap-2">
-                    <input type="hidden" name="store" value={p.storeId} />
-                    <input type="hidden" name="sku" value={p.sku} />
-                    <input type="hidden" name="from" value={c.effectiveFrom} />
-                  </SettingsForm>
-                </li>
-              ))}
-            </ul>
-          </Disclosure>
-        ) : null}
-      </div>
-    </div>
-  )
 }

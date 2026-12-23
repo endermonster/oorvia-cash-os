@@ -68,6 +68,33 @@ export async function deleteCogs(_: ActionState, f: FormData): Promise<ActionSta
     (v) => `${v.sku}: the entry from ${v.effective_from} is removed.`)
 }
 
+/** Ties a campaign whose ads lead to no product page to a product. A later Meta sync that finds a real link replaces it. */
+export async function assignCampaign(_: ActionState, f: FormData): Promise<ActionState> {
+  if (!(await allowedUser())) return UNAUTHORIZED
+  const id = String(f.get('campaign') ?? ''), sku = String(f.get('sku') ?? '')
+  const { data: c, error } = await supabase().from('cc_campaigns').select('store_id, name, landing_handle').eq('campaign_id', id).maybeSingle()
+  if (error || !c) return { ok: false, message: error ? 'Could not read the campaign. Nothing changed.' : 'Unknown campaign' }
+  const { data: p, error: e2 } = await supabase().from('cc_products').select('handle').eq('store_id', c.store_id).eq('sku', sku).maybeSingle()
+  if (e2 || !p) return { ok: false, message: e2 ? 'Could not read the product. Nothing changed.' : 'Unknown product' }
+  // The page may be old: a sync or another tab can have matched it since. Never overwrite a real match.
+  const taken = { ok: false, message: `${c.name} has been matched to a product since this page loaded. Reload to see it.` }
+  if (c.landing_handle !== null) {
+    const { data: now, error: e3 } = await supabase().from('cc_products').select('sku').eq('store_id', c.store_id).eq('handle', c.landing_handle).limit(1)
+    if (e3) return { ok: false, message: 'Could not read the products. Nothing changed.' }
+    if (now.length > 0) return taken
+  }
+  const update = supabase().from('cc_campaigns').update({ landing_handle: p.handle }).eq('campaign_id', id)
+  const { data: done, error: e4 } = await (c.landing_handle === null ? update.is('landing_handle', null) : update.eq('landing_handle', c.landing_handle)).select('campaign_id')
+  if (e4) {
+    console.error(`settings campaign: ${e4.message}`)
+    return { ok: false, message: 'Could not save the campaign. Nothing changed; check the server log.' }
+  }
+  if (done.length === 0) return taken
+  updateTag(DATA_TAG)
+  refresh()
+  return { ok: true, message: `${c.name} now counts under ${sku}.` }
+}
+
 export async function saveStage(_: ActionState, f: FormData): Promise<ActionState> {
   if (!(await allowedUser())) return UNAUTHORIZED
   return write('stage', parseStage(f, await products(), istNow(new Date()).today),

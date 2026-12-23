@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { istNow } from './dates'
 import {
-  currentCogs, mapCampaign, mapCash, mapCampaignDay, mapCampaignHour, mapOrderDay, mapOrderHour, mapProduct, mapRecentOrder, mapResolvedDay, mapStore,
+  currentCogs, mapCancelled, uncostedLines, mapCampaign, mapCash, mapCampaignDay, mapCampaignHour, mapOrderDay, mapOrderHour, mapProduct, mapRecentOrder, mapResolvedDay, mapStore,
   mapSync, metaStoresAmong, shipmentCutoffs, sortStores,
 } from './load'
 import type { Product } from './types'
@@ -332,5 +332,18 @@ describe('mapCash', () => {
 
   it('a bank balance alone is enough to show cash', () => {
     expect(mapCash(null, [], { amount_paise: 100, entered_on: '2026-11-19' }, now)).toMatchObject({ bank: { amount: 1 }, vfulfillWallet: 0, vfulfillAsOf: null })
+  })
+})
+
+describe('cancelled orders and uncosted lines', () => {
+  it('reads a cancelled order on its Indian day and hour', () => {
+    expect(mapCancelled({ store_id: 'kaiven', primary_sku: 'KV-DHS', payment: 'cod', gateways: null, total_paise: '149900', placed_at: '2026-12-20T20:15:00+00:00' }))
+      .toEqual({ date: '2026-12-21', hour: 1, storeId: 'kaiven', sku: 'KV-DHS', payment: 'cod', gateways: [], total: 1499 })
+  })
+  it('names lines with no cost by their day: an add-on, one costed only later, one with no SKU; never shipping', () => {
+    const line = (sku: string | null, shopify_product_id: number | null = 1) => ({ store_id: 'kaiven', sku, shopify_product_id, cc_orders: { placed_at: '2026-12-20T06:00:00Z' } })
+    const cost = (sku: string, effective_from: string) => ({ store_id: 'kaiven', sku, cogs_paise: 100, effective_from })
+    const out = uncostedLines([line('KV-DHS'), line('ADD-ON'), line('LATER'), line(null), line(null, null)], [cost('KV-DHS', '2026-12-20'), cost('LATER', '2026-12-21')])
+    expect(out.map((x) => x.sku)).toEqual(['ADD-ON', 'LATER', null])
   })
 })

@@ -93,6 +93,12 @@ export type CampaignDay = {
   attributedOrders: number
 }
 
+/** An order cancelled on Shopify: no sale, but the checkout fee on its value stays (and the gateway's, if prepaid). */
+export type CancelledOrder = { date: string; hour: number; storeId: StoreId; sku: string | null; payment: OrderPayment; gateways: string[]; total: number }
+
+/** A product line ordered with no cost on record for that day. `sku` null: the line has no SKU either. */
+export type UncostedLine = { date: string; storeId: StoreId; sku: string | null }
+
 /** The same rows for the hours of today. */
 export type OrderHour = Omit<OrderDay, 'date'> & { hour: number }
 export type CampaignHour = Omit<CampaignDay, 'date'> & { hour: number }

@@ -6,7 +6,7 @@ vi.mock('server-only', () => ({}))
 vi.stubEnv('DATA_SOURCE', 'supabase')
 vi.mock('./actions', () => {
   const a = async () => null
-  return { addCapital: a, addFixedCost: a, addGstEntry: a, deleteCapital: a, deleteCogs: a, deleteFixedCost: a, deleteGstCredit: a, deleteGstEntry: a, endFixedCost: a, importVf: a, saveBank: a, saveCogs: a, saveGstCredit: a, saveRepaid: a, saveStage: a }
+  return { addCapital: a, addFixedCost: a, addGstEntry: a, deleteCapital: a, deleteFixedCost: a, deleteGstCredit: a, deleteGstEntry: a, endFixedCost: a, importVf: a, saveBank: a, saveGstCredit: a, saveRepaid: a }
 })
 vi.mock('@/components/TopBar', () => ({ TopBar: () => null }))
 vi.mock('@/lib/auth/server', () => ({ requireUser: async () => ({ id: 'u' }) }))
@@ -16,7 +16,6 @@ vi.mock('@/lib/data', async () => {
 })
 vi.mock('@/lib/settings-load', () => ({
   loadSettings: async () => ({
-    products: [],
     fixedCosts: [
       { id: 1, storeId: null, name: 'Shopify plan', amountPaise: 199400, frequency: 'monthly', startDate: '2026-01-05', endDate: null, gstInclusive: false, rcm: false, note: null },
       { id: 2, storeId: 'oorvia', name: 'Domain', amountPaise: 90000, frequency: 'one-time', startDate: '2026-02-01', endDate: null, gstInclusive: true, rcm: false, note: null },

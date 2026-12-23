@@ -2,10 +2,11 @@ import { PERIODS, type PeriodId } from './metrics'
 import type { StoreId } from './types'
 
 export type StoreFilter = 'all' | StoreId
-export type Tab = 'home' | 'ads' | 'orders' | 'money'
+export type Tab = 'home' | 'products' | 'ads' | 'orders' | 'money'
 
 export const TABS: { id: Tab; label: string; path: string }[] = [
   { id: 'home', label: 'Home', path: '/' },
+  { id: 'products', label: 'Products', path: '/products' },
   { id: 'ads', label: 'Ads', path: '/ads' },
   { id: 'orders', label: 'Orders', path: '/orders' },
   { id: 'money', label: 'Money', path: '/money' },

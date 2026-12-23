@@ -5,8 +5,8 @@
 import { connection } from 'next/server'
 import { SNAPSHOT_DAYS } from './metrics'
 import type {
-  Campaign, CampaignDay, CampaignHour, CashPosition, GstPosition, OrderDay, OrderHour, Product, RecentOrder, ResolvedDay,
-  Store, SyncStatus,
+  Campaign, CampaignDay, CampaignHour, CancelledOrder, CashPosition, GstPosition, OrderDay, OrderHour, Product, RecentOrder, ResolvedDay,
+  Store, SyncStatus, UncostedLine,
 } from './types'
 
 export type Data = {
@@ -25,6 +25,10 @@ export type Data = {
   orderHours: OrderHour[]
   /** All 24 hours of yesterday. */
   orderHoursYesterday: OrderHour[]
+  /** Never in `orders`: counted for their fees only. */
+  cancelledOrders: CancelledOrder[]
+  /** The lines behind `ordersMissingCogs`, so a warning can name the item, an add-on included. */
+  uncostedLines: UncostedLine[]
   campaigns: Campaign[]
   campaignDays: CampaignDay[]
   /** Today's campaign rows by hour. */

@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { AlertTriangle, Database, House, Megaphone, Package, Settings } from 'lucide-react'
+import { AlertTriangle, Database, House, Megaphone, Package, Settings, Tag } from 'lucide-react'
 import { MetaMark, ShopifyMark, VFulfillMark } from './BrandMarks'
 import type { Chrome } from '@/lib/data'
 import { addDays, istNow } from '@/lib/dates'
@@ -10,9 +10,9 @@ import { viewKey } from '@/lib/view-key'
 import { ViewSwitches } from './ViewSwitches'
 import { SyncButton } from './SyncButton'
 
-const ICON = { home: House, ads: Megaphone, orders: Package, money: Database } as const
-const seg = 'rounded-[0.6rem] px-3.5 py-[5px] text-sm font-medium whitespace-nowrap transition-colors'
-const navSeg = `${seg} flex shrink-0 items-center justify-center max-sm:size-10 max-sm:p-0`
+const ICON = { home: House, products: Tag, ads: Megaphone, orders: Package, money: Database } as const
+const seg = 'rounded-[0.6rem] px-3.5 max-sm:px-3 py-[5px] text-sm max-sm:text-[0.8125rem] font-medium whitespace-nowrap transition-colors'
+const navSeg = `${seg} flex shrink-0 items-center justify-center max-sm:size-9 max-sm:p-0`
 const freshnessChip = 'glass-pill inline-flex items-center gap-x-1.5 px-2.5 py-[3px]'
 const freshnessAge = 'text-xs sm:text-[0.8125rem]'
 export const pageFrame = 'mx-auto max-w-[1536px] px-3 sm:px-4'
@@ -40,8 +40,8 @@ export function TopBar({ tab, view, d }: { tab?: Tab; view: ViewState; d: Chrome
 
   return (
     <header className={`${pageFrame} pt-1.5`}>
-      <div className="glass px-5 py-2.5">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2.5 sm:gap-x-5">
+      <div className="glass px-5 py-2.5 max-sm:px-3 max-sm:py-2">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 sm:gap-x-5 sm:gap-y-2.5">
           <Link href={href('/', view)} className="flex items-baseline gap-2 sm:pr-2">
             <span className="text-[1.65rem] font-extrabold leading-none tracking-[-0.03em]">VXP</span>
             {/* Below ~1360 px the subtitle would push the period switch onto a second row. */}
@@ -49,7 +49,7 @@ export function TopBar({ tab, view, d }: { tab?: Tab; view: ViewState; d: Chrome
           </Link>
 
           {/* Icon-only tabs and Settings fit beside the VXP wordmark at 390 px. */}
-          <nav aria-label="Sections" className="glass-pill flex max-w-full items-center gap-0.5 overflow-x-auto p-[3px] no-scrollbar max-sm:grow max-sm:justify-between max-sm:gap-2">
+          <nav aria-label="Sections" className="glass-pill flex max-w-full items-center gap-0.5 overflow-x-auto p-[3px] no-scrollbar max-sm:grow max-sm:justify-between">
             {TABS.map((t) => {
               const Icon = ICON[t.id]
               const on = t.id === tab
@@ -75,14 +75,14 @@ export function TopBar({ tab, view, d }: { tab?: Tab; view: ViewState; d: Chrome
             stores={{
               label: 'Store', items: stores.map((st) => ({ id: st.id, label: st.name })),
               className: 'glass-pill flex max-w-full items-center gap-0.5 overflow-x-auto p-[3px] no-scrollbar max-sm:pr-4 max-sm:[mask-image:linear-gradient(to_right,var(--color-ink)_calc(100%_-_12px),transparent)]',
-              itemClass: `${seg} flex items-center gap-2 max-sm:min-h-9`,
+              itemClass: `${seg} flex items-center gap-2 max-sm:min-h-8`,
             }}
-            periods={tab === 'home' || tab === 'ads' ? {
+            periods={tab === 'home' || tab === 'ads' || tab === 'products' ? {
               label: 'Period', items: periodList.map((p) => ({ id: p.id, label: p.label })),
               // Home's seven choices overflow a phone: fade the edge as the store switch does, so the rest reads as scrollable.
               // Home's seven do not fit beside the switcher: they open the second row, ahead of the freshness chips.
               className: `glass-pill flex max-w-full items-center gap-0.5 overflow-x-auto p-[3px] no-scrollbar${tab === 'home' ? ' max-sm:pr-4 max-sm:[mask-image:linear-gradient(to_right,var(--color-ink)_calc(100%_-_12px),transparent)]' : ' lg:ml-auto'}`,
-              itemClass: `${seg} flex items-center max-sm:min-h-9`,
+              itemClass: `${seg} flex items-center max-sm:min-h-8`,
             } : null}
             custom={tab === 'home' ? { range: custom, min: addDays(today, -(CUSTOM_MAX_DAYS - 1)), max: today } : undefined} />}
 

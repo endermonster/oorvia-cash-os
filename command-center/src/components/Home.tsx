@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { AlertTriangle, ChevronRight, CircleCheck, FileText, PieChart, TrendingDown, TrendingUp, Wallet } from 'lucide-react'
-import { breaksEven, noBreakevenText } from '@/lib/calculator'
+import { breaksEven, noBreakevenText, type Breakeven } from '@/lib/calculator'
 import { fmtX, inr, pct, PERIODS, type Call, type Metrics, type Period, type Portfolio, type StoreStats } from '@/lib/metrics'
 import { href, type ViewState } from '@/lib/nav'
 import { istNow } from '@/lib/dates'
@@ -60,8 +60,8 @@ export function HomeView({ view, period, m, now, mock }: { view: ViewState; peri
           <p className="relative mb-3 inline-flex h-6 items-center rounded-full bg-on-lime px-2.5 text-xs font-semibold text-lime">Verdict · {period.short}</p>
           <h1 className="relative text-balance text-[clamp(1.6rem,2.5vw,2.4rem)] font-bold leading-[1.12] tracking-[-0.035em]"><VerdictText text={v} stores={pf.stores} /></h1>
           {missing && <p className="relative mt-3 max-w-[75ch] text-[0.8125rem] font-semibold"><AlertTriangle className="mr-1 inline size-3.5 align-[-2px]" aria-hidden />{missing} {unlisted.length > 0
-            ? `Not set up yet: ${unlisted.join(', ')}. Press Sync now, then add the cost in Settings.`
-            : <Link href={`${href('/settings', view)}#prod-h`} className="whitespace-nowrap underline underline-offset-2">Add the cost</Link>}</p>}
+            ? `Not set up yet: ${unlisted.join(', ')}. Press Sync now, then add the cost on Products.`
+            : <Link href={href('/products', view)} className="whitespace-nowrap underline underline-offset-2">Add the cost</Link>}</p>}
         </div>
         <div className="glass-row px-5 py-5 lg:min-w-72 lg:self-stretch">
           <div data-hl-for="all">
@@ -276,7 +276,7 @@ function VxpRoas({ total }: { total: Portfolio['total'] }) {
 }
 
 /** One word per store, from where its ROAS sits against breakeven and target. */
-function CallChip({ s, off }: { s: StoreStats; off: boolean }) {
+export function CallChip({ s, off = false, compact = false }: { compact?: boolean; s: Pick<StoreStats, 'roas' | 'zone' | 'contributionIfShipped'> & { economics: Breakeven | null }; off?: boolean }) {
   const [word, cls] =
     s.roas === null ? [off ? 'No data' : 'No ads', 'text-ink-3 ring-line-strong']
     : s.economics === null ? ['Add cost', 'text-warn ring-warn/40 bg-warn/10']
@@ -284,7 +284,7 @@ function CallChip({ s, off }: { s: StoreStats; off: boolean }) {
     : !breaksEven(s.economics) || s.zone === 'below' || s.contributionIfShipped < 0 ? ['Cut or fix', 'text-bad ring-bad/40 bg-bad/12']
     : s.zone === 'profit' ? ['Scale', 'bg-lime text-on-lime ring-lime']
     : ['Hold', 'text-ink bg-raised-2 ring-[#33383d]']
-  return <span className={`inline-flex h-8 min-w-[5.25rem] items-center justify-center whitespace-nowrap rounded-lg px-3 text-sm font-semibold ring-1 ${cls}`}>{word}</span>
+  return <span className={`inline-flex h-8 min-w-[5.25rem] ${compact ? 'max-sm:h-6 max-sm:min-w-0 max-sm:rounded-md max-sm:px-2 max-sm:text-xs' : ''} items-center justify-center whitespace-nowrap rounded-lg px-3 text-sm font-semibold ring-1 ${cls}`}>{word}</span>
 }
 
 const TONE = {
