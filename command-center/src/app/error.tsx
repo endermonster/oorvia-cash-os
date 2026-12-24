@@ -8,7 +8,7 @@ export default function Error({ error, retry }: { error: unknown; retry: () => v
   }, [error])
 
   return (
-    <main className="mx-auto max-w-[1440px] px-4 pt-24 sm:px-8 lg:px-10">
+    <main className="mx-auto max-w-page px-4 pt-24 sm:px-8 lg:px-10">
       <div className="max-w-[60ch] rounded-xl bg-raised p-8">
         <p className="text-xl font-semibold text-ink">The numbers could not be loaded.</p>
         <p className="mt-2 text-ink-2">Something went wrong reading the data. Nothing has been changed. Try again in a moment.</p>

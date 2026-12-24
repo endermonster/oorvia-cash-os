@@ -99,7 +99,7 @@ async function Orders({ searchParams }: { searchParams: PageProps<'/orders'>['se
   return (
     <>
       <TopBar tab="orders" view={{ ...view, keep: { path: '/orders', params: keep } }} d={d} />
-      <main className="mx-auto max-w-[1536px] space-y-3 px-3 pb-6 pt-3 sm:px-4">
+      <main className="mx-auto max-w-page space-y-3 px-3 pb-6 pt-3 sm:px-4">
         {d.source !== 'supabase' ? (
           message('Orders read real data only: set DATA_SOURCE=supabase.')
         ) : error || !rows ? (

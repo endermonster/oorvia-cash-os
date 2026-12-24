@@ -4,6 +4,9 @@
 @theme {
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
 
+  /* Every page fills the window up to this (about 2,700 px on a big monitor); only an ultrawide gets side margins. */
+  --container-page: 144rem;
+
   --color-ground: #08090a;
   --color-panel: #121416;
   --color-raised: #181b1e;
@@ -50,6 +53,10 @@
   font-feature-settings: "tnum" 1, "lnum" 1, "cv11" 1;
   -webkit-font-smoothing: antialiased;
 }
+
+/* Past a laptop everything grows with the window, 16px at 1536 to 19px at 2560, so a wide page isn't
+   small and sparse. Any larger and Home's top bar no longer fits one row at 2560. */
+html { font-size: clamp(100%, calc(100% + (100vw - 1536px) * 0.0029), 118.75%); }
 
 body { min-height: 100dvh; }
 

@@ -139,13 +139,13 @@ export function SettingsList(d: SettingsData) {
           </button>
         )}
         {done?.id === r.id ? <Done key={done.saved.message} saved={done.saved} undo={(u) => UNDO[u.action]} onUndone={(s) => setDone({ id: r.id, saved: s })} /> : null}
-        {on ? <div className="settings-in max-w-[42.25rem] pb-8 pt-1 sm:pl-9">{r.editor()}</div> : null}
+        {on ? <div className="settings-in pb-8 pt-1 sm:pl-9">{r.editor()}</div> : null}
       </li>
     )
   }
 
   return (
-    <div ref={list} onKeyDown={(e) => {
+    <div ref={list} className="xl:grid xl:grid-cols-2 xl:items-start xl:gap-x-16" onKeyDown={(e) => {
       // Escape closes the open row, but not from inside a date field, where it closes the calendar.
       if (e.key === 'Escape' && open && !(e.target instanceof HTMLInputElement && /date|month/.test(e.target.type))) close(open)
     }}>

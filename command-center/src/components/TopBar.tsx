@@ -15,7 +15,7 @@ const seg = 'rounded-[0.6rem] px-3.5 max-sm:px-3 py-[5px] text-sm max-sm:text-[0
 const navSeg = `${seg} flex shrink-0 items-center justify-center max-sm:size-9 max-sm:p-0`
 const freshnessChip = 'glass-pill inline-flex items-center gap-x-1.5 px-2.5 py-[3px]'
 const freshnessAge = 'text-xs sm:text-[0.8125rem]'
-export const pageFrame = 'mx-auto max-w-[1536px] px-3 sm:px-4'
+export const pageFrame = 'mx-auto max-w-page px-3 sm:px-4'
 
 /** vFulfill data older than this is called out, not just dated. */
 export const VF_STALE_DAYS = 2

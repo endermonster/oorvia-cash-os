@@ -68,7 +68,7 @@ async function Settings({ searchParams }: { searchParams: PageProps<'/settings'>
   ])
   const view = readView(params, d.stores)
   const today = istNow(d.now).today
-  const frame = 'mx-auto max-w-[46rem] px-4 pb-24 pt-8 text-[0.9375rem] leading-normal sm:pt-12'
+  const frame = 'mx-auto max-w-page px-4 sm:px-9 pb-24 pt-8 text-[0.9375rem] leading-normal sm:pt-12'
 
   if (!s) {
     return (

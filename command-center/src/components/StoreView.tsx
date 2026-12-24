@@ -43,7 +43,7 @@ export function StoreView({ id, view, period, m, orders }: { id: StoreId; view: 
   ]
 
   return (
-    <main className="mx-auto max-w-[1536px] space-y-3 px-3 pb-6 pt-3 sm:px-4">
+    <main className="mx-auto max-w-page space-y-3 px-3 pb-6 pt-3 sm:px-4">
       <section aria-label="Verdict" className="glass rise grid gap-x-8 gap-y-4 px-5 py-4 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,auto)_auto]">
         <div className="min-w-0">
           <div className="flex items-center justify-between gap-3">

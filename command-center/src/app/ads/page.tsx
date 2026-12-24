@@ -113,7 +113,7 @@ async function Ads({ searchParams }: { searchParams: PageProps<'/ads'>['searchPa
   return (
     <>
       <TopBar tab="ads" view={{ ...view, keep: { path: '/ads', params: keep } }} d={d} />
-      <main className="mx-auto max-w-[1536px] space-y-3 px-3 pb-6 pt-3 sm:px-4">
+      <main className="mx-auto max-w-page space-y-3 px-3 pb-6 pt-3 sm:px-4">
         {d.source !== 'supabase' || error || !data ? (
           <section className="glass px-5 py-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
