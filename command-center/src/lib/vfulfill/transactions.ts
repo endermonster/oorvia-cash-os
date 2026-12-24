@@ -77,10 +77,12 @@ export type TxnReport = {
   noStore: string[]
 }
 
+/** The columns read; a file with all of them is a transactions export. */
+export const TXN_COLUMNS = ['Transaction ID', 'Transaction Date', 'Transaction Head', 'Transaction Nature', 'Transaction Status', 'Total Amt', 'Shopify Order Name']
+
 export function mapTransactions(records: Record<string, string>[], stores: { id: string; order_prefix: string }[]): { rows: TxnRow[]; report: TxnReport } {
-  const need = ['Transaction ID', 'Transaction Date', 'Transaction Head', 'Transaction Nature', 'Transaction Status', 'Total Amt', 'Shopify Order Name']
   if (records.length > 0) {
-    const missing = need.filter((c) => !(c in records[0]))
+    const missing = TXN_COLUMNS.filter((c) => !(c in records[0]))
     if (missing.length) throw new Error(`not a vFulfill transactions export: missing ${missing.join(', ')}`)
   }
   const report: TxnReport = { rows: records.length, declined: { count: 0, paise: 0 }, itemLines: 0, otherStatus: {}, unknownHeads: {}, noStore: [] }

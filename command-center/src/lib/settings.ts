@@ -113,10 +113,11 @@ export function parseFixedCost(f: { get(k: string): Field }, storeIds: string[])
   }
 }
 
-/** Ending a monthly or quarterly cost: the last day it still bills. */
-export function parseEnd(f: { get(k: string): Field }): Parsed<{ id: number; end_date: string }> {
+/** Ending a monthly or quarterly cost: the last day it still bills. `open` on takes the end date off again (Undo). */
+export function parseEnd(f: { get(k: string): Field }): Parsed<{ id: number; end_date: string | null }> {
   const id = Number(text(f.get('id')))
   if (!Number.isSafeInteger(id) || id <= 0) return fail('Unknown cost')
+  if (f.get('open') === 'on') return { ok: true, value: { id, end_date: null } }
   const end = isoDate(f.get('end'))
   if (!end) return fail('End date must be a real date')
   return { ok: true, value: { id, end_date: end } }
@@ -164,13 +165,22 @@ export function parseGstEntry(f: { get(k: string): Field }): Parsed<GstEntryInpu
 }
 
 export type GstCreditInput = { month: string; balance_paise: number; note: string | null }
-/** The credit ledger total left after filing a month: only a month already over can have been filed. */
+/**
+ * The credit ledger total left after filing a month: only a month already over can have been filed. Typed as the
+ * portal shows it, by head (igst, cgst, sgst; a blank one is 0), or as one `balance`.
+ */
 export function parseGstCredit(f: { get(k: string): Field }, currentMonth: string): Parsed<GstCreditInput> {
   const month = isoMonth(f.get('month'))
   if (!month) return fail('Pick the month whose return you filed')
   if (month >= currentMonth) return fail('Only a past month can have been filed')
-  const balance = rupeesToPaise(f.get('balance'))
-  if (balance === null) return fail('Balance must be rupees, e.g. 17369.99')
+  let balance = rupeesToPaise(f.get('balance'))
+  if (text(f.get('balance')) === '') {
+    const heads = ['igst', 'cgst', 'sgst'].map((k) => text(f.get(k))).filter((t) => t !== '')
+    if (heads.length === 0) return fail('Copy at least one figure from the portal. Type 0 if none is left.')
+    const paise = heads.map((t) => rupeesToPaise(t))
+    balance = paise.some((p) => p === null) ? null : paise.reduce<number>((s, p) => s + p!, 0)
+  }
+  if (balance === null) return fail('Numbers only, like 17369.99')
   return { ok: true, value: { month: `${month}-01`, balance_paise: balance, note: text(f.get('note')).slice(0, 200) || null } }
 }
 
@@ -197,7 +207,10 @@ export function parseCapital(f: { get(k: string): Field }): Parsed<CapitalInput>
     if (dueRaw !== '' && !due) return fail('Due date must be a real date, or blank')
     if (due && due < received) return fail('Due date is before the date received')
   }
-  return { ok: true, value: { kind, name, amount_paise: amount, received_on: received, interest_rate: rate, due_on: due, repaid_paise: 0, note: text(f.get('note')).slice(0, 200) || null } }
+  // Only Undo sends `repaid`: a deleted entry comes back with what had been repaid.
+  const repaid = text(f.get('repaid')) === '' ? 0 : rupeesToPaise(f.get('repaid'))
+  if (repaid === null || repaid > amount) return fail('Repaid must be rupees, up to the amount')
+  return { ok: true, value: { kind, name, amount_paise: amount, received_on: received, interest_rate: rate, due_on: due, repaid_paise: repaid, note: text(f.get('note')).slice(0, 200) || null } }
 }
 
 /** Total repaid so far (not a single payment), up to the amount. */
@@ -207,4 +220,13 @@ export function parseRepaid(f: { get(k: string): Field }): Parsed<{ id: number; 
   const repaid = rupeesToPaise(f.get('repaid'))
   if (repaid === null) return fail('Repaid must be rupees, e.g. 50000')
   return { ok: true, value: { id, repaid_paise: repaid } }
+}
+
+/** One repayment just made: the action adds it to the total repaid so far. */
+export function parsePayment(f: { get(k: string): Field }): Parsed<{ id: number; paid_paise: number }> {
+  const id = Number(text(f.get('id')))
+  if (!Number.isSafeInteger(id) || id <= 0) return fail('Unknown entry')
+  const paid = rupeesToPaise(f.get('paid'))
+  if (paid === null || paid === 0) return fail('Type how much you paid, like 50000')
+  return { ok: true, value: { id, paid_paise: paid } }
 }

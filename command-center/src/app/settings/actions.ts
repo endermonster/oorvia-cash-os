@@ -9,13 +9,26 @@ import { DATA_TAG } from '@/lib/cached'
 import { allowedUser } from '@/lib/auth/server'
 import { istNow } from '@/lib/dates'
 import { selectAll } from '@/lib/paged'
-import { parseBank, parseCapital, parseCogs, parseEnd, parseFixedCost, parseGstCredit, parseGstEntry, parseRepaid, parseStage, type Parsed } from '@/lib/settings'
+import {
+  parseBank, parseCapital, parseCogs, parseEnd, parseFixedCost, parseGstCredit, parseGstEntry, parsePayment, parseRepaid, parseStage, rupeesToPaise,
+  type CapitalInput, type FixedCostInput, type GstCreditInput, type GstEntryInput, type Parsed,
+} from '@/lib/settings'
+import { dayText, importedText, money, monthText } from '@/lib/settings-view'
 import { supabase } from '@/lib/supabase'
 import type { ProductStage } from '@/lib/types'
-import { importVfulfill } from '@/lib/vfulfill/import'
+import { importVfulfill, type VfSummary } from '@/lib/vfulfill/import'
 
-/** `keepInput`: leave the form as it was (a check that wrote nothing), even though it succeeded. */
-export type ActionState = { ok: boolean; message: string; lines?: string[]; reported?: string[]; keepInput?: boolean } | null
+/**
+ * How to take a save back: another action here, with its form fields. So an Undo goes through the same session check
+ * and the same input checks as anything typed. `was`: the value the save left behind. If it has changed since (another
+ * tab), the Undo is refused, so it never wipes out something newer.
+ */
+export type Undo = {
+  action: 'deleteBank' | 'saveGstCredit' | 'deleteGstCredit' | 'addFixedCost' | 'deleteFixedCost' | 'endFixedCost' | 'addGstEntry' | 'deleteGstEntry' | 'addCapital' | 'deleteCapital' | 'saveRepaid'
+  fields: Record<string, string>
+}
+/** `lines`, `reported`, `summary`: what a vFulfill check or import found. */
+export type ActionState = { ok: boolean; message: string; undo?: Undo; lines?: string[]; reported?: string[]; summary?: VfSummary } | null
 
 const UNAUTHORIZED: ActionState = { ok: false, message: 'Not signed in. Reload the page and sign in again.' }
 /** Per file. The whole request is capped at 4.5 MB (Vercel, and next.config.ts); the form checks the total first. */
@@ -29,26 +42,46 @@ async function storeIds() {
   return (await selectAll<{ id: string }>(() => supabase().from('cc_stores').select('id').order('id'))).map((r) => r.id)
 }
 
-/** Shared tail: a failed parse is shown as is; a database error is logged in full and shown short. */
-async function write<T>(what: string, parsed: Parsed<T>, run: (v: T) => PromiseLike<{ error: { message: string } | null }>, done: (v: T) => string): Promise<ActionState> {
+/** Shared tail: a failed parse is shown as is; a database error is logged in full and shown short. `row`: what `run` selected. */
+async function write<T, R>(what: string, parsed: Parsed<T>, run: (v: T) => PromiseLike<{ data: unknown; error: { message: string } | null }>, done: (v: T, row: R | null) => string | { message: string; undo?: Undo; ok?: false }): Promise<ActionState> {
   if (!parsed.ok) return { ok: false, message: parsed.error }
-  const { error } = await run(parsed.value)
+  const { data, error } = await run(parsed.value)
   if (error) {
     console.error(`settings ${what}: ${error.message}`)
     return { ok: false, message: `Could not save the ${what}. Nothing changed; check the server log.` }
   }
   updateTag(DATA_TAG) // the dashboard's cached reads: the next page shows this write
   refresh()
-  return { ok: true, message: done(parsed.value) }
+  const d = done(parsed.value, data as R | null)
+  return { ok: true, ...(typeof d === 'string' ? { message: d } : d) }
 }
 
 const rs = (paise: number) => `₹${(paise / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
+/** Paise as they would be typed, for an Undo's fields. */
+const typed = (paise: number | string) => (Number(paise) / 100).toFixed(2)
+const todayIst = () => istNow(new Date()).today
+const GONE = 'It was already removed.'
+const CHANGED = { ok: false as const, message: 'This was changed since, so it was left alone.' }
+/** An Undo's `was`; null on an ordinary save. */
+const wasOf = (f: FormData) => { const v = f.get('was'); return typeof v === 'string' && v !== '' ? v : null }
+/** An Undo's `wasNote`: the note beside that value. Null and blank are the same thing. */
+const wasNote = (f: FormData) => String(f.get('wasNote') ?? '') || null
+const idOf = (f: FormData): Parsed<number> => {
+  const id = Number(f.get('id'))
+  return Number.isSafeInteger(id) && id > 0 ? { ok: true, value: id } : { ok: false, error: 'Unknown entry' }
+}
+
 export async function saveBank(_: ActionState, f: FormData): Promise<ActionState> {
   if (!(await allowedUser())) return UNAUTHORIZED
-  return write('bank balance', parseBank(f, istNow(new Date()).today),
-    (v) => supabase().from('cc_bank_balances').insert(v),
-    (v) => `Bank balance ${rs(v.amount_paise)} on ${v.entered_on} saved.`)
+  return write('bank balance', parseBank(f, todayIst()),
+    (v) => supabase().from('cc_bank_balances').insert(v).select('id').single(),
+    (v, row: { id: number } | null) => ({ message: `Saved ${money(v.amount_paise)} for ${dayText(v.entered_on, todayIst())}.`, undo: row === null ? undefined : { action: 'deleteBank', fields: { id: String(row.id) } } }))
+}
+
+export async function deleteBank(_: ActionState, f: FormData): Promise<ActionState> {
+  if (!(await allowedUser())) return UNAUTHORIZED
+  return write('bank balance', idOf(f), (v) => supabase().from('cc_bank_balances').delete().eq('id', v), () => 'Balance removed.')
 }
 
 /** A new cost from a date; an entry on the same date is replaced (that is how a wrong one is corrected). */
@@ -113,93 +146,184 @@ export async function addFixedCost(_: ActionState, f: FormData): Promise<ActionS
     if (data && data.length > 0) return { ok: false, message: `“${parsed.value.name}” already starts on ${parsed.value.start_date}. Give it another name or date.` }
   }
   return write('fixed cost', parsed,
-    (v) => supabase().from('cc_fixed_costs').insert(v),
-    (v) => `${v.name}: ${rs(v.amount_paise)} ${v.frequency === 'monthly' ? 'a month' : 'once'} from ${v.start_date} saved.`)
+    (v) => supabase().from('cc_fixed_costs').insert(v).select('id').single(),
+    (v, row: { id: number } | null) => ({ message: `${v.name} added.`, undo: row === null ? undefined : { action: 'deleteFixedCost', fields: { id: String(row.id), was: v.end_date ?? 'open' } } }))
 }
 
 /** Stops a monthly or quarterly cost after a date (its last billing day). History before it stays. */
 export async function endFixedCost(_: ActionState, f: FormData): Promise<ActionState> {
   if (!(await allowedUser())) return UNAUTHORIZED
   const parsed = parseEnd(f)
+  let was: { name: string; end_date: string | null } | null = null
   if (parsed.ok) {
-    const { data } = await supabase().from('cc_fixed_costs').select('start_date, frequency').eq('id', parsed.value.id).maybeSingle()
+    const { data } = await supabase().from('cc_fixed_costs').select('name, start_date, end_date, frequency').eq('id', parsed.value.id).maybeSingle()
     if (!data) return { ok: false, message: 'That cost no longer exists. Reload the page.' }
     if (data.frequency === 'one-time') return { ok: false, message: 'A one-time cost has no end date.' }
-    if (parsed.value.end_date < data.start_date) return { ok: false, message: `End date is before the start date (${data.start_date}).` }
+    if (parsed.value.end_date !== null && parsed.value.end_date < data.start_date) return { ok: false, message: `That is before its first bill, ${dayText(data.start_date, todayIst())}.` }
+    was = { name: data.name, end_date: data.end_date }
   }
   return write('end date', parsed,
-    (v) => supabase().from('cc_fixed_costs').update({ end_date: v.end_date }).eq('id', v.id),
-    (v) => `Ends on ${v.end_date}.`)
+    (v) => {
+      const q = supabase().from('cc_fixed_costs').update({ end_date: v.end_date }).eq('id', v.id), was = wasOf(f)
+      return (was === null ? q : was === 'open' ? q.is('end_date', null) : q.eq('end_date', was)).select('id').maybeSingle()
+    },
+    (v, row: { id: number } | null) => (row === null ? CHANGED : {
+      message: v.end_date === null ? `${was!.name} runs on.` : `${was!.name} ${v.end_date < todayIst() ? 'stopped' : 'stops'} after ${v.end_date === todayIst() ? 'today' : dayText(v.end_date, todayIst())}. Earlier months keep it.`,
+      undo: { action: 'endFixedCost', fields: { id: String(v.id), was: v.end_date ?? 'open', ...(was!.end_date === null ? { open: 'on' } : { end: was!.end_date }) } },
+    }))
 }
 
 /** For a cost entered by mistake. A cost that really stopped should be ended instead, so past months keep it. */
 export async function deleteFixedCost(_: ActionState, f: FormData): Promise<ActionState> {
   if (!(await allowedUser())) return UNAUTHORIZED
-  const id = Number(f.get('id'))
-  const parsed: Parsed<number> = Number.isSafeInteger(id) && id > 0 ? { ok: true, value: id } : { ok: false, error: 'Unknown cost' }
-  return write('fixed cost', parsed, (v) => supabase().from('cc_fixed_costs').delete().eq('id', v), () => 'Cost removed.')
-}
-
-const idOf = (f: FormData): Parsed<number> => {
-  const id = Number(f.get('id'))
-  return Number.isSafeInteger(id) && id > 0 ? { ok: true, value: id } : { ok: false, error: 'Unknown entry' }
+  return write('fixed cost', idOf(f),
+    (v) => {
+      // Undo of an added cost: only while its last day is the one it was added with.
+      const q = supabase().from('cc_fixed_costs').delete().eq('id', v), was = wasOf(f)
+      return (was === null ? q : was === 'open' ? q.is('end_date', null) : q.eq('end_date', was)).select('store_id, name, amount_paise, frequency, start_date, end_date, gst_inclusive, rcm, note').maybeSingle()
+    },
+    (_v, c: FixedCostInput | null) => (!c ? (wasOf(f) === null ? GONE : CHANGED) : {
+      message: `${c.name} deleted.`,
+      undo: {
+        action: 'addFixedCost', fields: {
+          store: c.store_id ?? '', name: c.name, amount: typed(c.amount_paise), frequency: c.frequency, start: c.start_date, end: c.end_date ?? '', note: c.note ?? '',
+          ...(c.gst_inclusive ? { gst: 'on' } : {}), ...(c.rcm ? { rcm: 'on' } : {}),
+        },
+      },
+    }))
 }
 
 /** For a purchase or sale outside what the dashboard reads itself (vFulfill, Meta, fees, fixed costs). */
 export async function addGstEntry(_: ActionState, f: FormData): Promise<ActionState> {
   if (!(await allowedUser())) return UNAUTHORIZED
   return write('GST entry', parseGstEntry(f),
-    (v) => supabase().from('cc_gst_entries').insert(v),
-    (v) => `${v.source}: GST ${rs(v.gst_paise)} in ${v.month.slice(0, 7)} saved.`)
+    (v) => supabase().from('cc_gst_entries').insert(v).select('id').single(),
+    (v, row: { id: number } | null) => ({ message: `${v.source}: ${money(v.gst_paise)} GST added to ${monthText(v.month.slice(0, 7), todayIst())}’s return.`, undo: row === null ? undefined : { action: 'deleteGstEntry', fields: { id: String(row.id) } } }))
 }
 
 export async function deleteGstEntry(_: ActionState, f: FormData): Promise<ActionState> {
   if (!(await allowedUser())) return UNAUTHORIZED
-  return write('GST entry', idOf(f), (v) => supabase().from('cc_gst_entries').delete().eq('id', v), () => 'Entry removed.')
+  return write('GST entry', idOf(f),
+    (v) => supabase().from('cc_gst_entries').delete().eq('id', v).select('month, kind, source, description, taxable_paise, rate, note').maybeSingle(),
+    (_v, e: GstEntryInput | null) => (!e ? GONE : {
+      message: `${e.source} deleted.`,
+      undo: { action: 'addGstEntry', fields: { month: e.month.slice(0, 7), kind: e.kind, source: e.source, description: e.description ?? '', taxable: typed(e.taxable_paise), rate: String(Number(e.rate)), note: e.note ?? '' } },
+    }))
 }
 
 /** The portal's Electronic Credit Ledger total after filing a month. A second entry for the month replaces the first. */
 export async function saveGstCredit(_: ActionState, f: FormData): Promise<ActionState> {
   if (!(await allowedUser())) return UNAUTHORIZED
-  return write('credit balance', parseGstCredit(f, istNow(new Date()).today.slice(0, 7)),
-    (v) => supabase().from('cc_gst_credit').upsert(v, { onConflict: 'month' }),
-    (v) => `Credit ledger ${rs(v.balance_paise)} after filing ${v.month.slice(0, 7)} saved.`)
+  const parsed = parseGstCredit(f, todayIst().slice(0, 7))
+  let was: Pick<GstCreditInput, 'balance_paise' | 'note'> | null = null
+  if (parsed.ok) {
+    const { data, error } = await supabase().from('cc_gst_credit').select('balance_paise, note').eq('month', parsed.value.month).maybeSingle()
+    if (error) return { ok: false, message: 'Could not read the credit balances. Nothing changed.' }
+    was = data
+  }
+  return write('credit balance', parsed,
+    (v) => {
+      const t = supabase().from('cc_gst_credit'), left = wasOf(f)
+      if (left === null) return t.upsert(v, { onConflict: 'month' }).select('month').single()
+      // Undo of a removal: only while the month is still empty. Undo of a save: only over the balance and note it left.
+      if (left === 'none') return t.upsert(v, { onConflict: 'month', ignoreDuplicates: true }).select('month').maybeSingle()
+      const q = t.update(v).eq('month', v.month).eq('balance_paise', rupeesToPaise(left) ?? -1), note = wasNote(f)
+      return (note === null ? q.is('note', null) : q.eq('note', note)).select('month').maybeSingle()
+    },
+    (v, row: { month: string } | null) => {
+      if (row === null) return CHANGED
+      const month = v.month.slice(0, 7)
+      const left = { month, was: typed(v.balance_paise), wasNote: v.note ?? '' }
+      const undo: Undo = was ? { action: 'saveGstCredit', fields: { ...left, balance: typed(was.balance_paise), note: was.note ?? '' } } : { action: 'deleteGstCredit', fields: left }
+      return { message: `${monthText(month, todayIst())} is marked filed, with ${money(v.balance_paise)} credit left.`, undo }
+    })
 }
 
 export async function deleteGstCredit(_: ActionState, f: FormData): Promise<ActionState> {
   if (!(await allowedUser())) return UNAUTHORIZED
   const month = String(f.get('month') ?? '')
   const parsed: Parsed<string> = /^\d{4}-\d{2}$/.test(month) ? { ok: true, value: `${month}-01` } : { ok: false, error: 'Unknown month' }
-  return write('credit balance', parsed, (v) => supabase().from('cc_gst_credit').delete().eq('month', v), () => 'Balance removed.')
+  return write('credit balance', parsed,
+    (v) => {
+      const all = supabase().from('cc_gst_credit').delete().eq('month', v), was = wasOf(f), note = wasNote(f)
+      if (was === null) return all.select('balance_paise, note').maybeSingle()
+      const q = all.eq('balance_paise', rupeesToPaise(was) ?? -1)
+      return (note === null ? q.is('note', null) : q.eq('note', note)).select('balance_paise, note').maybeSingle()
+    },
+    (_v, g: Pick<GstCreditInput, 'balance_paise' | 'note'> | null) => (!g ? (wasOf(f) === null ? GONE : CHANGED) : { message: `${monthText(month, todayIst())} is no longer marked filed.`, undo: { action: 'saveGstCredit', fields: { month, balance: typed(g.balance_paise), note: g.note ?? '', was: 'none' } } }))
 }
 
 export async function addCapital(_: ActionState, f: FormData): Promise<ActionState> {
   if (!(await allowedUser())) return UNAUTHORIZED
   return write('entry', parseCapital(f),
-    (v) => supabase().from('cc_capital').insert(v),
-    (v) => `${v.name}: ${rs(v.amount_paise)} ${v.kind === 'loan' ? 'loan' : 'capital'} from ${v.received_on} saved.`)
+    (v) => supabase().from('cc_capital').insert(v).select('id').single(),
+    (v, row: { id: number } | null) => ({ message: `${v.name}: ${money(v.amount_paise)} ${v.kind === 'loan' ? 'loan' : 'put in'} added.`, undo: row === null ? undefined : { action: 'deleteCapital', fields: { id: String(row.id), was: typed(v.repaid_paise) } } }))
 }
 
-/** Total repaid so far on a loan (or capital returned to a partner). */
+/** Adds one repayment (or money returned to a partner) to the total repaid so far. */
+export async function addRepayment(_: ActionState, f: FormData): Promise<ActionState> {
+  if (!(await allowedUser())) return UNAUTHORIZED
+  const parsed = parsePayment(f)
+  if (!parsed.ok) return { ok: false, message: parsed.error }
+  const { data: c, error } = await supabase().from('cc_capital').select('name, amount_paise, repaid_paise').eq('id', parsed.value.id).maybeSingle()
+  if (error) return { ok: false, message: 'Could not read the entry. Nothing changed.' }
+  if (!c) return { ok: false, message: 'That entry no longer exists. Reload the page.' }
+  const amount = Number(c.amount_paise), before = Number(c.repaid_paise), after = before + parsed.value.paid_paise
+  if (after > amount) return { ok: false, message: `That is more than the ${money(amount - before)} left to repay.` }
+  // Only on top of the total just read: a payment saved in another tab meanwhile is never overwritten.
+  const { data: done, error: e2 } = await supabase().from('cc_capital').update({ repaid_paise: after }).eq('id', parsed.value.id).eq('repaid_paise', before).select('id')
+  if (e2) {
+    console.error(`settings repayment: ${e2.message}`)
+    return { ok: false, message: 'Could not save the repayment. Nothing changed; check the server log.' }
+  }
+  if (done.length === 0) return { ok: false, message: 'This entry changed since the page loaded. Reload and try again.' }
+  updateTag(DATA_TAG)
+  refresh()
+  return {
+    ok: true, message: after === amount ? `Saved. ${c.name} is repaid in full.` : `Saved. ${money(after)} of ${money(amount)} repaid to ${c.name}.`,
+    undo: { action: 'saveRepaid', fields: { id: String(parsed.value.id), repaid: typed(before), was: typed(after) } },
+  }
+}
+
+/** Sets the total repaid so far: a correction, or an Undo. `was`: the total it replaces, which must still be the stored one. */
 export async function saveRepaid(_: ActionState, f: FormData): Promise<ActionState> {
   if (!(await allowedUser())) return UNAUTHORIZED
   const parsed = parseRepaid(f)
+  let before = 0
   if (parsed.ok) {
-    const { data } = await supabase().from('cc_capital').select('amount_paise').eq('id', parsed.value.id).maybeSingle()
+    const { data } = await supabase().from('cc_capital').select('amount_paise, repaid_paise').eq('id', parsed.value.id).maybeSingle()
     if (!data) return { ok: false, message: 'That entry no longer exists. Reload the page.' }
-    if (parsed.value.repaid_paise > Number(data.amount_paise)) return { ok: false, message: `Repaid is more than the ${rs(Number(data.amount_paise))} received.` }
+    if (parsed.value.repaid_paise > Number(data.amount_paise)) return { ok: false, message: `Repaid is more than the ${money(Number(data.amount_paise))} received.` }
+    before = wasOf(f) === null ? Number(data.repaid_paise) : rupeesToPaise(wasOf(f)) ?? -1
   }
   return write('repaid amount', parsed,
-    (v) => supabase().from('cc_capital').update({ repaid_paise: v.repaid_paise }).eq('id', v.id),
-    (v) => `Repaid so far: ${rs(v.repaid_paise)}.`)
+    (v) => supabase().from('cc_capital').update({ repaid_paise: v.repaid_paise }).eq('id', v.id).eq('repaid_paise', before).select('id').maybeSingle(),
+    (v, row: { id: number } | null) => (row === null ? CHANGED : {
+      message: `Total repaid is now ${money(v.repaid_paise)}.`,
+      undo: { action: 'saveRepaid', fields: { id: String(v.id), repaid: typed(before), was: typed(v.repaid_paise) } },
+    }))
 }
 
 export async function deleteCapital(_: ActionState, f: FormData): Promise<ActionState> {
   if (!(await allowedUser())) return UNAUTHORIZED
-  return write('entry', idOf(f), (v) => supabase().from('cc_capital').delete().eq('id', v), () => 'Entry removed.')
+  return write('entry', idOf(f),
+    (v) => {
+      // Undo of an added entry: only while nothing has been repaid on it since.
+      const q = supabase().from('cc_capital').delete().eq('id', v), was = wasOf(f)
+      return (was === null ? q : q.eq('repaid_paise', rupeesToPaise(was) ?? -1)).select('kind, name, amount_paise, received_on, interest_rate, due_on, repaid_paise, note').maybeSingle()
+    },
+    (_v, c: CapitalInput | null) => (!c ? (wasOf(f) === null ? GONE : CHANGED) : {
+      message: `${c.name} deleted.`,
+      undo: {
+        action: 'addCapital', fields: {
+          kind: c.kind, name: c.name, amount: typed(c.amount_paise), received: c.received_on, rate: c.interest_rate === null ? '' : String(+(Number(c.interest_rate) * 100).toFixed(2)),
+          due: c.due_on ?? '', repaid: typed(c.repaid_paise), note: c.note ?? '',
+        },
+      },
+    }))
 }
 
-/** Either export or both. "Check only" reads and reports, writes nothing. */
+/** Either export or both. With `check` on it reads and reports, and writes nothing. */
 export async function importVf(_: ActionState, f: FormData): Promise<ActionState> {
   if (!(await allowedUser())) return UNAUTHORIZED
   const file = (k: string) => {
@@ -214,7 +338,7 @@ export async function importVf(_: ActionState, f: FormData): Promise<ActionState
   }
   const dryRun = f.get('check') === 'on'
   try {
-    const { lines, reported } = await importVfulfill(supabase(), {
+    const { lines, reported, summary } = await importVfulfill(supabase(), {
       shipments: ship ? await ship.text() : undefined,
       transactions: txn ? await txn.text() : undefined,
     }, dryRun)
@@ -222,15 +346,14 @@ export async function importVf(_: ActionState, f: FormData): Promise<ActionState
       updateTag(DATA_TAG)
       refresh()
     }
-    const what = [ship && 'shipments', txn && 'transactions'].filter(Boolean).join(' and ')
     return {
-      ok: reported.length === 0,
-      message: `${dryRun ? 'Checked' : 'Imported'} ${what}${dryRun ? ': nothing was written' : ''}.${reported.length ? ` ${reported.length} item(s) need a look.` : ''}`,
-      lines: lines.map((l) => l.trim()).filter(Boolean), reported, keepInput: dryRun,
+      ok: true, message: dryRun ? 'Checked. Nothing is saved yet.' : importedText(summary),
+      lines: lines.map((l) => l.trim()).filter(Boolean), reported, summary,
     }
   } catch (e) {
     if (!dryRun) updateTag(DATA_TAG) // rows written before the failure stay
     console.error(`settings vFulfill import: ${e instanceof Error ? e.message : String(e)}`)
-    return { ok: false, message: `Import failed: ${e instanceof Error ? e.message : 'unknown error'}. Rows already written stay; re-importing the same file is safe.` }
+    const why = e instanceof Error ? e.message : 'unknown error'
+    return { ok: false, message: dryRun ? `The check stopped: ${why}. Nothing was saved.` : `The import stopped: ${why}. Rows already saved stay; importing the same files again is safe.` }
   }
 }

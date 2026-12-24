@@ -62,10 +62,12 @@ export type ShipmentsReport = {
   closedNoDate: string[]
 }
 
+/** The columns read; a file with all of them is a shipments export. */
+export const SHIPMENT_COLUMNS = ['Shopify Order name', 'Shipment Status', 'Closed On', 'RTO Marked On']
+
 export function mapShipments(records: Record<string, string>[], stores: { id: string; order_prefix: string }[]): { rows: ShipmentRow[]; report: ShipmentsReport } {
-  const need = ['Shopify Order name', 'Shipment Status', 'Closed On', 'RTO Marked On']
   if (records.length > 0) {
-    const missing = need.filter((c) => !(c in records[0]))
+    const missing = SHIPMENT_COLUMNS.filter((c) => !(c in records[0]))
     if (missing.length) throw new Error(`not a vFulfill shipments export: missing ${missing.join(', ')}`)
   }
   const report: ShipmentsReport = { rows: records.length, byStatus: {}, noStore: [], unknownStatus: {}, duplicates: [], deliveredNoDate: [], rtoDatedByMarked: [], closedNoDate: [] }

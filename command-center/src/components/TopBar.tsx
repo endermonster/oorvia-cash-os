@@ -18,7 +18,7 @@ const freshnessAge = 'text-xs sm:text-[0.8125rem]'
 export const pageFrame = 'mx-auto max-w-[1536px] px-3 sm:px-4'
 
 /** vFulfill data older than this is called out, not just dated. */
-const VF_STALE_DAYS = 2
+export const VF_STALE_DAYS = 2
 
 export function TopBar({ tab, view, d }: { tab?: Tab; view: ViewState; d: Chrome }) {
   const tabPath = TABS.find((t) => t.id === tab)?.path
@@ -113,9 +113,6 @@ export function TopBar({ tab, view, d }: { tab?: Tab; view: ViewState; d: Chrome
               </span>
             )}
             {d.source === 'supabase' && <SyncButton />}
-            <form action="/auth/signout" method="post">
-              <button type="submit" className="rounded-[0.75rem] px-3 py-[3px] font-medium text-ink-3 transition-colors hover:text-ink">Sign out</button>
-            </form>
           </div>
         </div>
       </div>

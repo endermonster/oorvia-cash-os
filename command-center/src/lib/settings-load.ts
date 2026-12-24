@@ -17,7 +17,17 @@ export type SettingsFixedCost = {
   id: number; storeId: string | null; name: string; amountPaise: number; frequency: 'monthly' | 'quarterly' | 'one-time'
   startDate: string; endDate: string | null; gstInclusive: boolean; rcm: boolean; note: string | null
 }
-export type SettingsRun = { source: string; finishedAt: string; ok: boolean }
+/** `ok`: the whole file went in. `saved`: rows were saved, though some may have been skipped (vFulfill lists pending ones). */
+export type SettingsRun = { source: string; finishedAt: string; ok: boolean; saved: boolean }
+
+/** A run's detail is JSON text: the import's counts, or `{ error }` when it stopped. */
+function savedRows(detail: string | null): boolean {
+  try {
+    return Number(JSON.parse(detail ?? '{}').written) > 0
+  } catch {
+    return false
+  }
+}
 
 /** Products with their stage, ships-from date and cost history, for /products. */
 export async function loadProducts(): Promise<SettingsProduct[]> {
@@ -59,18 +69,18 @@ export async function loadSettings() {
       }),
     // The newest finished run of each vFulfill source, read separately so many imports of one can't hide the other.
     Promise.all(['vf_shipments', 'vf_transactions'].map((source) =>
-      sb.from('cc_sync_runs').select('source, finished_at, ok').eq('source', source).not('finished_at', 'is', null)
+      sb.from('cc_sync_runs').select('source, finished_at, ok, detail').eq('source', source).not('finished_at', 'is', null)
         .order('finished_at', { ascending: false }).limit(1)
         .then(({ data, error }) => {
           if (error) throw new Error(`cc_sync_runs: ${error.message}`)
-          return ((data ?? []) as { source: string; finished_at: string; ok: boolean }[])[0] ?? null
+          return ((data ?? []) as { source: string; finished_at: string; ok: boolean; detail: string | null }[])[0] ?? null
         }))),
     loadGstInputs(),
     loadCapitalRows(),
   ])
 
   const lastRun = new Map<string, SettingsRun>()
-  for (const r of runs) if (r) lastRun.set(r.source, { source: r.source, finishedAt: r.finished_at, ok: r.ok })
+  for (const r of runs) if (r) lastRun.set(r.source, { source: r.source, finishedAt: r.finished_at, ok: r.ok, saved: r.ok || savedRows(r.detail) })
 
   return {
     fixedCosts: fixed.map((f): SettingsFixedCost => ({

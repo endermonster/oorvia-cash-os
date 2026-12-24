@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isoDate, isoMonth, parseBank, parseCapital, parseCogs, parseEnd, parseFixedCost, parseGstCredit, parseGstEntry, parseRepaid, parseStage, rupeesToPaise } from './settings'
+import { isoDate, isoMonth, parseBank, parseCapital, parseCogs, parseEnd, parseFixedCost, parseGstCredit, parseGstEntry, parsePayment, parseRepaid, parseStage, rupeesToPaise } from './settings'
 
 const form = (o: Record<string, string>) => ({ get: (k: string) => (k in o ? o[k] : null) })
 const PRODUCTS = [{ storeId: 'kaiven', sku: 'KV-DHS', stage: 'testing' as const }]
@@ -87,6 +87,7 @@ describe('parseEnd', () => {
     expect(parseEnd(form({ id: '7', end: '2026-12-31' }))).toEqual({ ok: true, value: { id: 7, end_date: '2026-12-31' } })
     expect(parseEnd(form({ id: '0', end: '2026-12-31' })).ok).toBe(false)
     expect(parseEnd(form({ id: '7', end: '' })).ok).toBe(false)
+    expect(parseEnd(form({ id: '7', open: 'on' }))).toEqual({ ok: true, value: { id: 7, end_date: null } })
   })
 })
 
@@ -108,6 +109,13 @@ describe('GST inputs', () => {
     expect(parseGstCredit(form({ month: '2026-10', balance: '17,369.99' }), '2026-11')).toEqual({ ok: true, value: { month: '2026-10-01', balance_paise: 1736999, note: null } })
     expect(parseGstCredit(form({ month: '2026-11', balance: '1' }), '2026-11').ok).toBe(false)
   })
+  it('the credit balance can come as the portal shows it: three heads, a blank one is 0', () => {
+    const r = parseGstCredit(form({ month: '2026-10', igst: '₹17,369.99', cgst: '10.01', sgst: '' }), '2026-11')
+    expect(r.ok && r.value.balance_paise).toBe(1738000)
+    expect(parseGstCredit(form({ month: '2026-10', igst: '0' }), '2026-11').ok).toBe(true)
+    expect(parseGstCredit(form({ month: '2026-10', igst: '', cgst: '', sgst: '' }), '2026-11').ok).toBe(false)
+    expect(parseGstCredit(form({ month: '2026-10', igst: '100', cgst: 'x' }), '2026-11').ok).toBe(false)
+  })
 })
 
 describe('capital inputs', () => {
@@ -125,5 +133,12 @@ describe('capital inputs', () => {
     expect(parseCapital(form({ ...loan, due: '2026-04-01' })).ok).toBe(false)
     expect(parseRepaid(form({ id: '1', repaid: '50,000' }))).toEqual({ ok: true, value: { id: 1, repaid_paise: 5000000 } })
     expect(parseRepaid(form({ id: '1', repaid: '-5' })).ok).toBe(false)
+  })
+  it('a restored entry keeps what was repaid; a repayment must be above zero', () => {
+    const r = parseCapital(form({ ...loan, repaid: '50000.00' }))
+    expect(r.ok && r.value.repaid_paise).toBe(5000000)
+    expect(parseCapital(form({ ...loan, repaid: '265001' })).ok).toBe(false)
+    expect(parsePayment(form({ id: '1', paid: '₹50,000' }))).toEqual({ ok: true, value: { id: 1, paid_paise: 5000000 } })
+    expect(parsePayment(form({ id: '1', paid: '0' })).ok).toBe(false)
   })
 })

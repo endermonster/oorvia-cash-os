@@ -119,6 +119,10 @@ a.glass-row:hover, .glass-row:has(a:hover) { border-color: #33383d; }
 
   .rise { animation: rise 700ms cubic-bezier(0.16, 1, 0.3, 1) both; animation-delay: var(--delay, 0s); }
   @keyframes rise { from { opacity: 0.001; transform: translateY(8px); } }
+
+  /* A Settings row opening. */
+  .settings-in { animation: settings-in 240ms cubic-bezier(0.16, 1, 0.3, 1); }
+  @keyframes settings-in { from { opacity: 0.2; transform: translateY(-6px); } }
 }
 
 /* Linked highlight (LinkedHighlight.tsx): one store lit across Home, everything else steps back. */

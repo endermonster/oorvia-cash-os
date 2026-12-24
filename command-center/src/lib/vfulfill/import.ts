@@ -13,6 +13,8 @@ import { mapShipments, shipmentsComplete, storesMissingFromFile, SHIP_LAG_DAYS, 
 import { balanceOf, exactOf, mapTransactions, transactionsComplete, type TxnRow } from './transactions'
 
 type Store = { id: string; order_prefix: string }
+/** `changed`: stored shipments whose status this file moves; stored transactions whose amount, nature or head it changes. */
+export type VfSummary = { shipments?: { new: number; changed: number }; transactions?: { new: number; changed: number; walletPaise: number } }
 const BATCH = 500
 const list = (xs: string[], n = 10) => `${xs.slice(0, n).join(', ')}${xs.length > n ? ` … +${xs.length - n}` : ''}`
 const inr = (paise: number) => `₹${(paise / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
@@ -27,7 +29,7 @@ async function upsertAll<T extends object>(sb: SupabaseClient, table: string, ro
 }
 
 /** Returns the statuses this file sets ("store|order" → status), so a combined dry run can reconcile against them. */
-async function shipments(sb: SupabaseClient, csv: string, stores: Store[], dryRun: boolean, out: string[], reported: string[]): Promise<Map<string, ShipmentStatus>> {
+async function shipments(sb: SupabaseClient, csv: string, stores: Store[], dryRun: boolean, out: string[], reported: string[], summary: VfSummary): Promise<Map<string, ShipmentStatus>> {
   const { rows, report } = mapShipments(csvRecords(csv), stores)
   const stored = new Map((await selectAll<{ store_id: string; order_name: string; status: ShipmentStatus }>(
     () => sb.from('cc_shipments').select('store_id, order_name, status').order('store_id').order('order_name'),
@@ -44,6 +46,7 @@ async function shipments(sb: SupabaseClient, csv: string, stores: Store[], dryRu
   for (const r of rows) byStore[r.store_id] = (byStore[r.store_id] ?? 0) + 1
   const closed = rows.map((r) => r.closed_on).filter((d): d is string => d !== null).sort()
   const isNew = toWrite.filter((r) => !stored.has(key(r))).length
+  summary.shipments = { new: isNew, changed: toWrite.filter((r) => stored.has(key(r)) && stored.get(key(r)) !== r.status).length }
 
   out.push(`\n== vFulfill shipments${dryRun ? ' (dry run: nothing is written)' : ''}`)
   out.push(`file rows ${report.rows}; shipments ${rows.length} by store ${JSON.stringify(byStore)}; by status ${JSON.stringify(report.byStatus)}`)
@@ -79,7 +82,7 @@ async function shipments(sb: SupabaseClient, csv: string, stores: Store[], dryRu
 }
 
 /** `projected`: statuses from a shipments file in the same run, which win over the stored ones (a dry run stores none). */
-async function transactions(sb: SupabaseClient, csv: string, stores: Store[], dryRun: boolean, out: string[], reported: string[], projected = new Map<string, ShipmentStatus>()) {
+async function transactions(sb: SupabaseClient, csv: string, stores: Store[], dryRun: boolean, out: string[], reported: string[], summary: VfSummary, projected = new Map<string, ShipmentStatus>()) {
   const { rows, report } = mapTransactions(csvRecords(csv), stores)
   const stored = new Map((await selectAll<TxnRow>(
     () => sb.from('cc_vf_transactions').select('txn_id, txn_date, store_id, order_name, vf_order_id, head, nature, taxable_paise, gst_paise, total_paise, total_exact, particulars, remarks').order('txn_id'),
@@ -95,6 +98,7 @@ async function transactions(sb: SupabaseClient, csv: string, stores: Store[], dr
   for (const r of rows) ledger.set(r.txn_id, r)
   const all = [...ledger.values()]
   const dates = rows.map((r) => r.txn_date).sort()
+  summary.transactions = { new: isNew, changed: changed.length, walletPaise: balanceOf(all) }
 
   const orders = new Map((await selectAll<{ store_id: string; order_name: string; payment: string; total_paise: number | string; cancelled_at: string | null }>(
     () => sb.from('cc_orders').select('store_id, order_name, payment, total_paise, cancelled_at').order('store_id').order('order_name'),
@@ -149,13 +153,14 @@ async function transactions(sb: SupabaseClient, csv: string, stores: Store[], dr
 
 /**
  * Imports either file or both (CSV text). `lines`: what was read and written; `reported`: anything that needs a
- * look (skipped rows, unknown heads, stale statuses). A dry run reads and reports but writes nothing.
+ * look (skipped rows, unknown heads, stale statuses); `summary`: the counts, for a plain sentence. A dry run reads and reports but writes nothing.
  */
-export async function importVfulfill(sb: SupabaseClient, files: { shipments?: string; transactions?: string }, dryRun: boolean): Promise<{ lines: string[]; reported: string[] }> {
+export async function importVfulfill(sb: SupabaseClient, files: { shipments?: string; transactions?: string }, dryRun: boolean): Promise<{ lines: string[]; reported: string[]; summary: VfSummary }> {
   const stores = await selectAll<Store>(() => sb.from('cc_stores').select('id, order_prefix').order('id'))
   const out: string[] = []
   const reported: string[] = []
-  const projected = files.shipments !== undefined ? await shipments(sb, files.shipments, stores, dryRun, out, reported) : undefined
-  if (files.transactions !== undefined) await transactions(sb, files.transactions, stores, dryRun, out, reported, projected)
-  return { lines: out, reported }
+  const summary: VfSummary = {}
+  const projected = files.shipments !== undefined ? await shipments(sb, files.shipments, stores, dryRun, out, reported, summary) : undefined
+  if (files.transactions !== undefined) await transactions(sb, files.transactions, stores, dryRun, out, reported, summary, projected)
+  return { lines: out, reported, summary }
 }
