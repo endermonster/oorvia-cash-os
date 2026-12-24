@@ -3,7 +3,7 @@
  * ./types. Pure functions over the Data passed to createMetrics; no I/O.
  */
 import {
-  blendedBreakeven, breakeven, breaksEven, fromCpa, noBreakevenText, roasZone, SHEET_ASSUMPTIONS, type Assumptions, type Breakeven, type RoasZone,
+  blendedBreakeven, breakeven, breaksEven, CONFIRMED_RULES, fromCpa, noBreakevenText, roasZone, SHEET_ASSUMPTIONS, VERIFICATION, type Assumptions, type Breakeven, type RoasZone,
 } from './calculator'
 import { addDays } from './dates'
 import { gatewayRate } from './pnl'
@@ -410,7 +410,10 @@ export function createMetrics(d: Data) {
     return { value: null, basis: 'sku', n: 0, window: null, orders: count(own) }
   }
 
-  const assumptionsFor = (storeId: StoreId): Assumptions => ({ ...SHEET_ASSUMPTIONS, gatewayPct: storeById(storeId).gatewayPct })
+  const assumptionsFor = (storeId: StoreId): Assumptions => {
+    const { gateways, gatewayPct } = storeById(storeId)
+    return { ...SHEET_ASSUMPTIONS, ...CONFIRMED_RULES, ...VERIFICATION[storeId], gatewayPct: gatewayRate(gateways, gatewayPct) }
+  }
 
   const ecoCache = new Map<string, SkuEconomics | null>()
   /**
@@ -532,8 +535,7 @@ export function createMetrics(d: Data) {
 
   /** What Money charges every order, delivered or not: checkout on its value, and the gateway when it was prepaid. */
   function orderFees(storeId: StoreId, payment: OrderPayment, value: number, gateways: string[] = []): number {
-    const a = assumptionsFor(storeId)
-    return value * (a.checkoutPct + (payment === 'prepaid' ? gatewayRate(gateways, a.gatewayPct) : 0))
+    return value * (SHEET_ASSUMPTIONS.checkoutPct + (payment === 'prepaid' ? gatewayRate(gateways, storeById(storeId).gatewayPct) : 0))
   }
   const cancelledFees = (s: Slice) => s.cancelled.reduce((sum, c) => sum + orderFees(c.storeId, c.payment, c.total, c.gateways) * (c.share ?? 1), 0)
 

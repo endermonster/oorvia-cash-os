@@ -130,14 +130,32 @@ describe('a product is (store, SKU)', () => {
 })
 
 describe('order costs', () => {
+  // The confirmed rules (2026-12-24), written out by hand for a 1-slab order: Money's fees, at the expected delivery rate.
+  const byHand = (storeId: StoreId, sku: string, payment: 'cod' | 'prepaid', paid: number, cogs: number, verify: number, gateway: number) => {
+    const d = deliveryRate(storeId, sku, payment).value
+    const delivered = paid / 1.18 - cogs - 8.6 - Math.max(40, 0.04 * paid) - (payment === 'cod' ? Math.max(36, 0.017 * paid) : 0)
+    return d * delivered - (18 + 58 + verify) - (1 - d) * (58 + 5) - paid * (0.02 + gateway)
+  }
+  it.each([
+    ['oorvia', 'OMS-1M', 'cod', 25, 0],
+    ['oorvia', 'OMS-1M', 'prepaid', 25, 0.025], // Cashfree
+    ['kaiven', 'KV-DHS', 'cod', 5, 0],
+    ['kaiven', 'KV-DHS', 'prepaid', 0, 0.02], // Wingman bills COD orders only
+    ['selnova', 'SN-PDRN', 'cod', 5, 0],
+    ['selnova', 'SN-PDRN', 'prepaid', 0, 0.02],
+  ] as const)('%s %s %s: verification, checkout and gateway fees on every order, no stock lost on RTO', (storeId, sku, payment, verify, gateway) => {
+    expect(profitBeforeAds({ storeId, sku, payment, orders: 1, units: 1, revenue: 1500, cogs: 300, slabs500: 1, slabsKg: 1 }))
+      .toBeCloseTo(byHand(storeId, sku, payment, 1500, 300, verify, gateway), 6)
+  })
+
   const base = { storeId: 'kaiven' as const, sku: 'KV-DHS', payment: 'cod' as const, orders: 1, revenue: 2998 }
 
   it("a 2-unit order pays both units' COGS and the extra shipping slab", () => {
     const d = skuEconomics('kaiven', 'KV-DHS')!.rates.cod.value
     const oneUnitCosts = profitBeforeAds({ ...base, units: 2, cogs: 300, slabs500: 1, slabsKg: 1 })
     const fullCosts = profitBeforeAds({ ...base, units: 2, cogs: 600, slabs500: 2, slabsKg: 1 })
-    // Extra COGS: lost on delivery, 10% lost on RTO. Extra slab: ₹58 out, ₹3 packing, ₹58 back on RTO.
-    const expected = 300 * (d + 0.1 * (1 - d)) + 58 + 3 + 58 * (1 - d)
+    // Extra COGS: spent on delivery only, an RTO comes back sellable. Extra slab: ₹58 out, ₹3 packing, ₹58 back on RTO.
+    const expected = 300 * d + 58 + 3 + 58 * (1 - d)
     expect(oneUnitCosts - fullCosts).toBeCloseTo(expected, 6)
   })
 

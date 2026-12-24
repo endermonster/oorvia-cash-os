@@ -26,6 +26,8 @@ export type Assumptions = {
   rtoHandling: number
   confirmationFee: number
   confirmationShare: number
+  /** False when only COD orders pay the verification fee. */
+  confirmationOnPrepaid: boolean
   whatsappFee: number
   whatsappShare: number
   codPct: number
@@ -36,6 +38,8 @@ export type Assumptions = {
   checkoutOnCod: boolean
   gatewayPct: number
   gatewayOnCod: boolean
+  /** True when an RTO still pays checkout and gateway; the sheet charged delivered orders only. */
+  paymentFeesOnRto: boolean
   overheadPct: number
   /** 1 when GST on VF charges and gateway fees is claimed back as ITC. */
   vfMult: number
@@ -59,6 +63,7 @@ export const SHEET_ASSUMPTIONS: Assumptions = {
   rtoHandling: 5,
   confirmationFee: 25,
   confirmationShare: 1,
+  confirmationOnPrepaid: true,
   whatsappFee: 5,
   whatsappShare: 0,
   codPct: 0.017,
@@ -69,8 +74,25 @@ export const SHEET_ASSUMPTIONS: Assumptions = {
   checkoutOnCod: true,
   gatewayPct: 0.02,
   gatewayOnCod: false,
+  paymentFeesOnRto: false,
   overheadPct: 0,
   vfMult: 1,
+}
+
+/**
+ * Where the app leaves the sheet, for every store (confirmed by Vedaant, 2026-12-24): checkout and gateway fees are
+ * charged on RTOs too, as on Money, and RTO stock comes back sellable.
+ */
+export const CONFIRMED_RULES = { paymentFeesOnRto: true, stockLostOnRto: 0 } satisfies Partial<Assumptions>
+
+/**
+ * Order verification per store, ex-GST: vFulfill's ₹25 Order Management Fee on every Oorvia order, its ₹5 Wingman fee
+ * on COD orders elsewhere (all 23 billed by 2026-12-24 were COD, none of the 12 prepaid orders in between).
+ */
+export const VERIFICATION: Record<'oorvia' | 'kaiven' | 'selnova', Pick<Assumptions, 'confirmationFee' | 'confirmationOnPrepaid'>> = {
+  oorvia: { confirmationFee: 25, confirmationOnPrepaid: true },
+  kaiven: { confirmationFee: 5, confirmationOnPrepaid: false },
+  selnova: { confirmationFee: 5, confirmationOnPrepaid: false },
 }
 
 export type ProductEconomics = {
@@ -121,7 +143,7 @@ export function breakeven(p: ProductEconomics, a: Assumptions = SHEET_ASSUMPTION
   const print = a.printFee * m
   const pack = (a.packBase + a.packExtraPer500g * (slabs500 - 1)) * m
   const ship = a.shipPer500g * slabs500 * m
-  const confirm = (a.confirmationShare * a.confirmationFee + a.whatsappShare * a.whatsappFee) * m
+  const confirm = (a.confirmationShare * a.confirmationFee * (a.confirmationOnPrepaid ? 1 : cod) + a.whatsappShare * a.whatsappFee) * m
   const returnShip = ship * a.returnShipMult
   const rtoHandling = a.rtoHandling * m
 
@@ -131,8 +153,9 @@ export function breakeven(p: ProductEconomics, a: Assumptions = SHEET_ASSUMPTION
   const vfDelivered = -d * (inward + storage)
   const codFee = -d * cod * Math.max(a.codMin * m, a.codPct * m * p.price)
   const convFee = -d * Math.max(a.convMin * m, a.convPct * m * avgPricePaid)
-  const checkout = -d * a.checkoutPct * m * ((1 - cod) * prepaidPrice + cod * p.price * (a.checkoutOnCod ? 1 : 0))
-  const gateway = -d * a.gatewayPct * m * ((1 - cod) * prepaidPrice + cod * p.price * (a.gatewayOnCod ? 1 : 0))
+  const feeShare = a.paymentFeesOnRto ? 1 : d
+  const checkout = -feeShare * a.checkoutPct * m * ((1 - cod) * prepaidPrice + cod * p.price * (a.checkoutOnCod ? 1 : 0))
+  const gateway = -feeShare * a.gatewayPct * m * ((1 - cod) * prepaidPrice + cod * p.price * (a.gatewayOnCod ? 1 : 0))
   const overheads = -d * a.overheadPct * avgPricePaid / (1 + a.gstRate)
   const vfAllOrders = -(outbound + print + pack + ship + confirm)
   const rtoLoss = -(1 - d) * (returnShip + rtoHandling + a.stockLostOnRto * p.cogs)
