@@ -3,7 +3,7 @@
 import { ChevronRight, FileText, HandCoins, Landmark, ReceiptIndianRupee, Repeat, Truck } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
-  addCapital, addFixedCost, addGstEntry, deleteBank, deleteCapital, deleteFixedCost, deleteGstCredit, deleteGstEntry, endFixedCost, saveGstCredit, saveRepaid, type Undo,
+  addCapital, addFixedCost, addGstEntry, deleteBank, deleteCapital, deleteFixedCost, deleteGstCredit, deleteGstEntry, endFixedCost, saveGstCredit, saveRepaid, undoMove, type Undo,
 } from '@/app/settings/actions'
 import type { CapitalRow, Loan } from '@/lib/capital'
 import type { GstEntry, GstSeed } from '@/lib/gst'
@@ -39,7 +39,7 @@ export type SettingsData = {
 type RowId = RegularId | 'costs' | 'loans' | 'extra'
 /** Links from other pages and old bookmarks land on these. */
 const ANCHOR: Record<RowId, string> = { gst: 'gst-h', bank: 'bank-h', vf: 'vf-h', costs: 'fixed-h', loans: 'capital-h', extra: 'other-gst-h' }
-const UNDO: Record<Undo['action'], Action> = { addCapital, addFixedCost, addGstEntry, deleteBank, deleteCapital, deleteFixedCost, deleteGstCredit, deleteGstEntry, endFixedCost, saveGstCredit, saveRepaid }
+const UNDO: Record<Undo['action'], Action> = { addCapital, addFixedCost, addGstEntry, deleteBank, deleteCapital, deleteFixedCost, deleteGstCredit, deleteGstEntry, endFixedCost, saveGstCredit, saveRepaid, undoMove }
 
 export function SettingsList(d: SettingsData) {
   const [open, setOpen] = useState<RowId | null>(null)

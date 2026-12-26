@@ -1,14 +1,16 @@
 import { Suspense } from 'react'
 import { rateSourceNote } from '@/components/bits'
-import { FamilyCard, productsVerdict, QuietList, splitScale, SplitKey, Unmatched, type ProductItem } from '@/components/ProductsParts'
+import { ProductsBoard, type BoardCard } from '@/components/ProductsBoard'
+import { CardFigures, FamilyCard, LayoutSwitch, Photo, productsVerdict, QuietList, splitScale, SplitKey, Unmatched, type ProductItem } from '@/components/ProductsParts'
 import { Skeleton } from '@/components/Skeleton'
 import { pageFrame, TopBar } from '@/components/TopBar'
 import { getData } from '@/lib/data'
 import { createMetrics, historyDaysFor, inr } from '@/lib/metrics'
-import { readView } from '@/lib/nav'
+import { href, readView } from '@/lib/nav'
 import { families, suggestSku } from '@/lib/products'
 import type { SettingsProduct } from '@/lib/settings-load'
 import type { Listing } from '@/lib/shopify/catalog'
+import { stageSince } from '@/lib/stages'
 
 export default function Page({ searchParams }: PageProps<'/products'>) {
   return (
@@ -29,7 +31,10 @@ async function loadExtras(storeIds: string[], weekStart: string): Promise<{ list
 async function Products({ searchParams }: { searchParams: PageProps<'/products'>['searchParams'] }) {
   // getData checks the session before anything is read; the extras are only read after it.
   const [params, d] = await Promise.all([searchParams, getData(historyDaysFor('365d'))])
-  const view = readView(params, d.stores)
+  const base = readView(params, d.stores), board = params.view === 'board'
+  const onBoard = { ...base, keep: { path: '/products', params: { view: 'board' } } }
+  // Switching store or period keeps the board.
+  const view = board ? onBoard : base
   const m = createMetrics(d)
   const period = m.resolvePeriod(view.period), week = m.resolvePeriod('7d'), year = m.resolvePeriod('365d')
   const ids = view.store === 'all' ? d.stores.map((s) => s.id) : [view.store]
@@ -57,18 +62,29 @@ async function Products({ searchParams }: { searchParams: PageProps<'/products'>
     return s.unmappedSpend > 0.05 * s.spend
   }))
   const loose = unmatched.filter((c) => waiting.has(c.storeId)).reduce((t, c) => t + c.spend, 0)
+  const cards: BoardCard[] = !board ? [] : [...active.flatMap((f) => f.versions), ...quiet.map((s) => item(s.product))].map((s) => ({
+    key: `${s.product.storeId}:${s.product.sku}`, storeId: s.product.storeId, sku: s.product.sku, name: s.product.name, storeName: storeName(s.product.storeId),
+    stage: s.product.stage, shipsFrom: s.product.liveSince || null, indianSupplier: s.product.indianSupplier ?? false, since: stageSince(s.product.history),
+    photo: <Photo url={s.listing?.image} name="" className="size-9 rounded-md" />, figures: <CardFigures s={s} waiting={waiting.has(s.product.storeId)} />,
+  }))
   const rates = rateSourceNote(m.rateSources(ids, period))
 
   return (
     <>
       <TopBar tab="products" view={view} d={d} />
       <main className={`${pageFrame} space-y-2 pb-6 pt-2 sm:space-y-3 sm:pt-3`}>
-        <div className="px-1.5 py-1.5 sm:px-2 sm:py-3">
-          <h1 className="text-balance text-xl font-bold leading-tight tracking-[-0.03em] sm:text-[2.25rem]">{loose > 0 ? `${inr(loose)} of ads need a product before you judge these.` : productsVerdict(active, ids.some((id) => m.metaNotConnected(id)), ids.flatMap((id) => m.storeStats(id, period).missingCostSkus))}</h1>
-          <p className="mt-0.5 text-xs text-ink-3 sm:mt-1.5 sm:text-sm">{period.range}{rates && ` · ${rates}`}</p>
+        <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2 px-1.5 py-1.5 sm:px-2 sm:py-3">
+          <div className="min-w-0">
+            <h1 className="text-balance text-xl font-bold leading-tight tracking-[-0.03em] sm:text-[2.25rem]">{loose > 0 ? `${inr(loose)} of ads need a product before you judge these.` : productsVerdict(active, ids.some((id) => m.metaNotConnected(id)), ids.flatMap((id) => m.storeStats(id, period).missingCostSkus))}</h1>
+            <p className="mt-0.5 text-xs text-ink-3 sm:mt-1.5 sm:text-sm">{period.range}{rates && ` · ${rates}`}</p>
+          </div>
+          <LayoutSwitch board={board} list={href('/products', base)} boardHref={href('/products', onBoard)} />
         </div>
         <Unmatched campaigns={unmatched} products={products} storeName={storeName} />
-        <section aria-labelledby="sell-h" className="glass p-2 sm:p-3">
+        {board && (
+          <section aria-label="Products by stage" className="glass p-2 sm:p-3"><ProductsBoard cards={cards} today={d.today} canMove={d.source === 'supabase'} /></section>
+        )}
+        {!board && <section aria-labelledby="sell-h" className="glass p-2 sm:p-3">
           <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1.5 px-1 pb-2.5 pt-1 sm:px-2">
             <h2 id="sell-h" className="text-sm font-semibold sm:text-base">Selling · {period.short}</h2>
             {active.length > 0 && <SplitKey />}
@@ -76,8 +92,8 @@ async function Products({ searchParams }: { searchParams: PageProps<'/products'>
           {active.length === 0
             ? <p className="px-1 pb-2 text-sm text-ink-3 sm:px-2">No orders or ads in this period.</p>
             : <div className="space-y-2 sm:space-y-2.5">{active.map((f) => <FamilyCard key={f.key} f={f} scale={scale} storeName={storeName(f.storeId)} today={d.today} waiting={waiting.has(f.storeId)} />)}</div>}
-        </section>
-        {quiet.length > 0 && (
+        </section>}
+        {!board && quiet.length > 0 && (
           <section aria-labelledby="quiet-h" className="glass p-2 sm:p-3">
             <div className="flex flex-wrap items-baseline justify-between gap-x-6 px-1 pb-1.5 pt-1 sm:px-2">
               <h2 id="quiet-h" className="text-sm font-semibold sm:text-base">Not selling</h2>

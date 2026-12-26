@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isoDate, isoMonth, parseBank, parseCapital, parseCogs, parseEnd, parseFixedCost, parseGstCredit, parseGstEntry, parsePayment, parseRepaid, parseStage, rupeesToPaise } from './settings'
+import { isoDate, isoMonth, parseBank, parseCapital, parseCogs, parseEnd, parseFixedCost, parseGstCredit, parseGstEntry, parseMove, parsePayment, parseRepaid, parseStage, parseUnmove, rupeesToPaise, type StagedProduct } from './settings'
 
 const form = (o: Record<string, string>) => ({ get: (k: string) => (k in o ? o[k] : null) })
 const PRODUCTS = [{ storeId: 'kaiven', sku: 'KV-DHS', stage: 'testing' as const }]
@@ -30,6 +30,32 @@ describe('parseBank', () => {
   it('saves an overdraft but not a future date', () => {
     expect(parseBank(form({ amount: '-1200', date: '2026-11-21' }), '2026-11-21')).toEqual({ ok: true, value: { amount_paise: -120000, entered_on: '2026-11-21', note: null } })
     expect(parseBank(form({ amount: '100', date: '2026-11-22' }), '2026-11-21').ok).toBe(false)
+  })
+})
+
+describe('parseMove and parseUnmove', () => {
+  const at = (o: Partial<StagedProduct> = {}): StagedProduct[] => [{ storeId: 'kaiven', sku: 'KV-DHS', stage: 'testing', shipsFrom: null, indianSupplier: false, ...o }]
+  const move = (to: string, p = at(), o: Record<string, string> = {}) => parseMove(form({ store: 'kaiven', sku: 'KV-DHS', stage: to, was: p[0].stage, ...o }), p, '2026-12-27')
+
+  it('changes the stage alone and keeps the saved ships-from date', () => {
+    expect(move('out_of_stock', at({ stage: 'live', shipsFrom: '2026-12-15' }))).toEqual({ ok: true, value: { store_id: 'kaiven', sku: 'KV-DHS', stage: 'out_of_stock', live_since: '2026-12-15', was: 'live', wasShips: '2026-12-15', india: false } })
+    expect(move('passed')).toMatchObject({ value: { live_since: null } })
+  })
+  it('asks for a date only when a product goes live for the first time', () => {
+    expect(move('live')).toEqual({ ok: false, error: 'Pick the day its orders start shipping' })
+    expect(move('live', at(), { ships: '2026-12-30' })).toMatchObject({ value: { live_since: '2026-12-30' } })
+    expect(move('live', at({ indianSupplier: true }))).toMatchObject({ value: { live_since: null, india: true } })
+    // Back in stock with no date: its past orders shipped, and a date now would turn them into tests.
+    expect(move('live', at({ stage: 'out_of_stock' }), { ships: '2026-12-27' })).toMatchObject({ value: { live_since: null } })
+  })
+  it('a test that ends without shipping keeps its orders as tests, and Undo takes that date off again', () => {
+    expect(move('failed')).toMatchObject({ value: { live_since: '2026-12-28', wasShips: null } })
+    expect(parseUnmove(form({ store: 'kaiven', sku: 'KV-DHS', stage: 'testing', ships: '', was: 'failed', wasShips: '2026-12-28' }))).toEqual({ ok: true, value: { store_id: 'kaiven', sku: 'KV-DHS', stage: 'testing', live_since: null, was: 'failed', wasShips: '2026-12-28', india: false } })
+    expect(parseUnmove(form({ store: 'kaiven', sku: 'KV-DHS', stage: 'testing', ships: 'soon', was: 'failed' })).ok).toBe(false)
+  })
+  it('refuses a card that moved since the page loaded', () => {
+    expect(move('failed', at(), { was: 'live' })).toMatchObject({ error: expect.stringMatching(/already in Testing/) })
+    expect(move('shipped').ok).toBe(false)
   })
 })
 

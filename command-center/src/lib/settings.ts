@@ -3,7 +3,7 @@
  * error message out. Money is typed in rupees and stored in integer paise.
  */
 import { addDays } from './dates'
-import { beforeStock } from './stages'
+import { beforeStock, needsShipDate } from './stages'
 import type { ProductStage } from './types'
 
 export type Parsed<T> = { ok: true; value: T } | { ok: false; error: string }
@@ -82,6 +82,38 @@ export function parseStage(f: { get(k: string): Field }, products: { storeId: st
   // A test that ends without ever shipping: its orders so far, today's included, must stay tests.
   if (shipsFrom === null && !india && beforeStock(product.stage) && !beforeStock(stage)) shipsFrom = addDays(today, 1)
   return { ok: true, value: { store_id: store, sku, stage, live_since: shipsFrom, indian_supplier: india } }
+}
+
+export type StagedProduct = { storeId: string; sku: string; stage: ProductStage; shipsFrom: string | null; indianSupplier: boolean }
+export type MoveInput = { store_id: string; sku: string; stage: ProductStage; live_since: string | null; was: ProductStage; wasShips: string | null; /** Never changed by a move, but whether a ship date is needed rests on it. */ india: boolean }
+
+/**
+ * A card moved on the Products board: the stage alone, the rest kept from the saved product. `was`: the stage the card
+ * showed, so a page left open never moves a product that has moved since. `ships` is only read when it is needed.
+ */
+export function parseMove(f: { get(k: string): Field }, products: StagedProduct[], today: string): Parsed<MoveInput> {
+  const p = products.find((x) => x.storeId === text(f.get('store')) && x.sku === text(f.get('sku')))
+  if (!p) return fail('Unknown product')
+  const stage = text(f.get('stage')) as ProductStage
+  if (!STAGES.includes(stage)) return fail('Unknown stage')
+  if (text(f.get('was')) !== p.stage) return fail(`${p.sku} is already in ${STAGE_LABEL[p.stage]}. Reload to see it.`)
+  let shipsFrom = p.shipsFrom
+  if (needsShipDate(p, stage)) {
+    shipsFrom = isoDate(f.get('ships'))
+    if (shipsFrom === null) return fail('Pick the day its orders start shipping')
+  // As in parseStage: a test that ends without ever shipping keeps its orders as tests.
+  } else if (shipsFrom === null && !p.indianSupplier && beforeStock(p.stage) && !beforeStock(stage)) shipsFrom = addDays(today, 1)
+  return { ok: true, value: { store_id: p.storeId, sku: p.sku, stage, live_since: shipsFrom, was: p.stage, wasShips: p.shipsFrom, india: p.indianSupplier } }
+}
+
+/** A board move's Undo: the stage and ships-from date exactly as they were. `was`, `wasShips`: what the move left behind. */
+export function parseUnmove(f: { get(k: string): Field }): Parsed<MoveInput> {
+  const stage = text(f.get('stage')) as ProductStage, was = text(f.get('was')) as ProductStage
+  if (!STAGES.includes(stage) || !STAGES.includes(was)) return fail('Unknown stage')
+  const date = (k: string) => (text(f.get(k)) === '' ? null : isoDate(f.get(k)) ?? undefined)
+  const live_since = date('ships'), wasShips = date('wasShips')
+  if (live_since === undefined || wasShips === undefined) return fail('“Ships from” must be a real date')
+  return { ok: true, value: { store_id: text(f.get('store')), sku: text(f.get('sku')), stage, live_since, was, wasShips, india: f.get('india') === 'on' } }
 }
 
 export type FixedCostInput = {

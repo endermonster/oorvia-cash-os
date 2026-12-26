@@ -10,8 +10,8 @@ import { allowedUser } from '@/lib/auth/server'
 import { istNow } from '@/lib/dates'
 import { selectAll } from '@/lib/paged'
 import {
-  parseBank, parseCapital, parseCogs, parseEnd, parseFixedCost, parseGstCredit, parseGstEntry, parsePayment, parseRepaid, parseStage, rupeesToPaise,
-  type CapitalInput, type FixedCostInput, type GstCreditInput, type GstEntryInput, type Parsed,
+  parseBank, parseCapital, parseCogs, parseEnd, parseFixedCost, parseGstCredit, parseGstEntry, parseMove, parsePayment, parseRepaid, parseStage, parseUnmove, rupeesToPaise,
+  type CapitalInput, type FixedCostInput, type GstCreditInput, type GstEntryInput, type MoveInput, type Parsed,
   STAGE_LABEL,
 } from '@/lib/settings'
 import { dayText, importedText, money, monthText } from '@/lib/settings-view'
@@ -25,7 +25,7 @@ import { importVfulfill, type VfSummary } from '@/lib/vfulfill/import'
  * tab), the Undo is refused, so it never wipes out something newer.
  */
 export type Undo = {
-  action: 'deleteBank' | 'saveGstCredit' | 'deleteGstCredit' | 'addFixedCost' | 'deleteFixedCost' | 'endFixedCost' | 'addGstEntry' | 'deleteGstEntry' | 'addCapital' | 'deleteCapital' | 'saveRepaid'
+  action: 'deleteBank' | 'saveGstCredit' | 'deleteGstCredit' | 'addFixedCost' | 'deleteFixedCost' | 'endFixedCost' | 'addGstEntry' | 'deleteGstEntry' | 'addCapital' | 'deleteCapital' | 'saveRepaid' | 'undoMove'
   fields: Record<string, string>
 }
 /** `lines`, `reported`, `summary`: what a vFulfill check or import found. */
@@ -36,8 +36,8 @@ const UNAUTHORIZED: ActionState = { ok: false, message: 'Not signed in. Reload t
 const MAX_FILE_BYTES = 4 * 1024 * 1024
 
 async function products() {
-  const rows = await selectAll<{ store_id: string; sku: string; stage: ProductStage }>(() => supabase().from('cc_products').select('store_id, sku, stage').order('store_id').order('sku'))
-  return rows.map((r) => ({ storeId: r.store_id, sku: r.sku, stage: r.stage }))
+  const rows = await selectAll<{ store_id: string; sku: string; stage: ProductStage; live_since: string | null; indian_supplier: boolean }>(() => supabase().from('cc_products').select('store_id, sku, stage, live_since, indian_supplier').order('store_id').order('sku'))
+  return rows.map((r) => ({ storeId: r.store_id, sku: r.sku, stage: r.stage, shipsFrom: r.live_since, indianSupplier: r.indian_supplier }))
 }
 async function storeIds() {
   return (await selectAll<{ id: string }>(() => supabase().from('cc_stores').select('id').order('id'))).map((r) => r.id)
@@ -135,6 +135,27 @@ export async function saveStage(_: ActionState, f: FormData): Promise<ActionStat
     // A database trigger records the change and its day in cc_product_stages.
     (v) => supabase().from('cc_products').update({ stage: v.stage, live_since: v.live_since, indian_supplier: v.indian_supplier }).eq('store_id', v.store_id).eq('sku', v.sku),
     (v) => `${v.sku} saved: ${STAGE_LABEL[v.stage]}${v.indian_supplier ? ', Indian supplier' : v.live_since ? `; orders placed before ${v.live_since} count as tests` : ''}.`)
+}
+
+/** Only while the product is still as the page (or the move being undone) had it: nothing saved since is overwritten. */
+function setStage(v: MoveInput) {
+  const q = supabase().from('cc_products').update({ stage: v.stage, live_since: v.live_since }).eq('store_id', v.store_id).eq('sku', v.sku).eq('stage', v.was).eq('indian_supplier', v.india)
+  return (v.wasShips === null ? q.is('live_since', null) : q.eq('live_since', v.wasShips)).select('sku').maybeSingle()
+}
+
+/** A card moved on the Products board. The trigger records the day, as for saveStage. */
+export async function moveStage(_: ActionState, f: FormData): Promise<ActionState> {
+  if (!(await allowedUser())) return UNAUTHORIZED
+  return write('stage', parseMove(f, await products(), todayIst()), setStage,
+    (v, row) => (row === null ? CHANGED : {
+      message: `${v.sku} moved to ${STAGE_LABEL[v.stage]}${v.live_since !== v.wasShips ? `; orders before ${dayText(v.live_since!, todayIst())} count as tests` : ''}.`,
+      undo: { action: 'undoMove', fields: { store: v.store_id, sku: v.sku, stage: v.was, ships: v.wasShips ?? '', was: v.stage, wasShips: v.live_since ?? '', india: v.india ? 'on' : '' } },
+    }))
+}
+
+export async function undoMove(_: ActionState, f: FormData): Promise<ActionState> {
+  if (!(await allowedUser())) return UNAUTHORIZED
+  return write('stage', parseUnmove(f), setStage, (v, row) => (row === null ? CHANGED : `${v.sku} is back in ${STAGE_LABEL[v.stage]}.`))
 }
 
 export async function addFixedCost(_: ActionState, f: FormData): Promise<ActionState> {

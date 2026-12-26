@@ -1,11 +1,13 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 
-vi.mock('@/app/settings/actions', () => ({ assignCampaign: async () => null, deleteCogs: async () => null, saveCogs: async () => null, saveStage: async () => null }))
+vi.mock('@/app/settings/actions', () => ({ assignCampaign: async () => null, deleteCogs: async () => null, moveStage: async () => null, undoMove: async () => null, saveCogs: async () => null, saveStage: async () => null }))
 import { createMetrics, type ProductStats } from '@/lib/metrics'
 import { MOCK } from '@/lib/mock'
 import { families } from '@/lib/products'
-import { abVerdict, FamilyCard, productsVerdict, splitScale, stockText, type ProductItem } from './ProductsParts'
+import { stageSince } from '@/lib/stages'
+import { columns, ProductsBoard, type BoardCard } from './ProductsBoard'
+import { abVerdict, CardFigures, FamilyCard, productsVerdict, splitScale, stockText, type ProductItem } from './ProductsParts'
 
 const m = createMetrics(MOCK)
 const week = m.resolvePeriod('7d')
@@ -43,6 +45,33 @@ describe('abVerdict', () => {
     expect(abVerdict(f)).toBe('A is ahead: ₹50 kept per order, against ₹531 lost on B. Too early to call: B has 6 orders.')
     expect(abVerdict(fam(base))).toBeNull()
     expect(abVerdict(fam(base, copy({ spend: 0 })))).toMatch(/nothing to compare/)
+  })
+})
+
+describe('board', () => {
+  const c = (sku: string, over: Partial<BoardCard> = {}): BoardCard => ({ key: `kaiven:${sku}`, storeId: 'kaiven', sku, name: sku, storeName: 'Kaiven', stage: 'failed', shipsFrom: null, indianSupplier: false, since: null, photo: null, figures: null, ...over })
+  it('puts the newest arrival first, and a card being moved at the top of its new column', () => {
+    const cards = [c('A'), c('B', { since: '2026-12-26' }), c('C', { stage: 'testing' })]
+    expect(columns(cards, {}).failed.map((x) => x.sku)).toEqual(['B', 'A'])
+    expect(columns(cards, { 'kaiven:C': 'failed' }).failed.map((x) => x.sku)).toEqual(['C', 'B', 'A'])
+  })
+  it('folds a long column and offers no move on sample data', () => {
+    const cards = ['A', 'B', 'C', 'D', 'E', 'F'].map((s) => c(s))
+    expect(renderToStaticMarkup(<ProductsBoard cards={cards} today="2026-12-27" canMove />)).toContain('Show 2 more')
+    expect(renderToStaticMarkup(<ProductsBoard cards={cards} today="2026-12-27" canMove={false} />)).not.toMatch(/Move|draggable="true"/)
+  })
+  it('a card gives both profits when orders did not ship, and none without ad data', () => {
+    const html = (over: Partial<ProductItem>) => renderToStaticMarkup(<CardFigures waiting={false} s={{ ...copy({ orders: 5, spend: 100, contribution: -100, contributionIfShipped: 500 }), listing: null, setup: null, unitsPerDay: 0, metaOff: false, ...over }} />)
+    expect(html({ testOrders: 5 })).toMatch(/100.*\+₹500 if shipped/)
+    expect(html({})).not.toContain('if shipped')
+    expect(html({ metaOff: true })).toContain('No ad data')
+    expect(html({ metaOff: true, testOrders: 5 })).not.toContain('₹')
+  })
+  it('stageSince: the day it entered the stage, not a later supplier change, and null when unknown', () => {
+    const h = (from: string, stage: 'testing' | 'live', indianSupplier = false) => ({ from, stage, indianSupplier })
+    expect(stageSince([h('2026-01-01', 'testing'), h('2026-12-20', 'live'), h('2026-12-25', 'live', true)])).toBe('2026-12-20')
+    expect(stageSince([h('2026-01-01', 'testing'), h('2026-12-25', 'testing', true)])).toBeNull()
+    expect(stageSince([])).toBeNull()
   })
 })
 

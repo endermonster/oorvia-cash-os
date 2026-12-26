@@ -8,7 +8,7 @@ vi.stubEnv('DATA_SOURCE', 'supabase')
 vi.useFakeTimers({ now: new Date('2026-12-24T06:00:00Z'), toFake: ['Date'] })
 vi.mock('./actions', () => {
   const a = async () => null
-  return Object.fromEntries(['addCapital', 'addFixedCost', 'addGstEntry', 'addRepayment', 'deleteBank', 'deleteCapital', 'deleteFixedCost', 'deleteGstCredit', 'deleteGstEntry', 'endFixedCost', 'importVf', 'saveBank', 'saveGstCredit', 'saveRepaid'].map((k) => [k, a]))
+  return Object.fromEntries(['addCapital', 'addFixedCost', 'addGstEntry', 'addRepayment', 'deleteBank', 'deleteCapital', 'deleteFixedCost', 'deleteGstCredit', 'deleteGstEntry', 'endFixedCost', 'importVf', 'saveBank', 'saveGstCredit', 'saveRepaid', 'undoMove'].map((k) => [k, a]))
 })
 vi.mock('@/components/TopBar', () => ({ TopBar: () => null, VF_STALE_DAYS: 2 }))
 vi.mock('@/lib/auth/server', () => ({ requireUser: async () => ({ id: 'u' }) }))

@@ -3,6 +3,7 @@ import Image from 'next/image'
 import { assignCampaign, deleteCogs, saveCogs, saveStage } from '@/app/settings/actions'
 import { breaksEven } from '@/lib/calculator'
 import { fmtX, inr, MIN_SAMPLE, pct, type OrderSplit, type ProductStats } from '@/lib/metrics'
+import Link from 'next/link'
 import { versionLabel, type Family } from '@/lib/products'
 import { FIRST_COST_FROM, STAGE_LABEL, STAGES } from '@/lib/settings'
 import { beforeStock, unshipped } from '@/lib/stages'
@@ -67,7 +68,7 @@ function SplitBar({ s, split, scale, waiting }: { s: ProductStats; split: OrderS
   )
 }
 
-function Photo({ url, name, className }: { url: string | null | undefined; name: string; className: string }) {
+export function Photo({ url, name, className }: { url: string | null | undefined; name: string; className: string }) {
   if (!url) return <span className={`hatch flex shrink-0 items-center justify-center text-ink-4 ${className}`}><Package className="size-4" aria-hidden /></span>
   // Shopify's CDN resizes by `width`, so Vercel has nothing to optimise.
   return <Image unoptimized src={`${url}${url.includes('?') ? '&' : '?'}width=240`} alt={name} width={240} height={240} className={`shrink-0 bg-raised-2 object-cover ${className}`} />
@@ -182,6 +183,29 @@ function Forms({ s: { product: p }, setup, today }: { s: ProductItem; setup: Set
         </details>
       )}
     </div>
+  )
+}
+
+/** List or Board: two ways to see the same products. */
+export function LayoutSwitch({ board, list, boardHref }: { board: boolean; list: string; boardHref: string }) {
+  const item = (label: string, to: string, on: boolean) => (
+    <Link href={to} scroll={false} aria-current={on ? 'true' : undefined} className={`flex h-9 items-center rounded-[0.6rem] px-3.5 text-sm max-sm:h-10 ${on ? 'glass-pill-on font-semibold text-ink' : 'text-ink-2 hover:text-ink'}`}>{label}</Link>
+  )
+  return <div role="group" aria-label="Layout" className="glass-pill flex w-fit shrink-0 p-0.5">{item('List', list, !board)}{item('Board', boardHref, board)}</div>
+}
+
+/** A board card's figures for the period: nothing when nothing sold, no profit while something it needs is missing. */
+export function CardFigures({ s, waiting }: { s: ProductItem; waiting: boolean }) {
+  const costMissing = s.product.cogs === null || s.ordersMissingCogs > 0
+  const idle = s.product.stage === 'failed' && s.orders === 0 && s.spend === 0
+  return (
+    <>
+      {(s.orders > 0 || s.spend > 0) && (
+        <p className="text-ink-2">{s.orders} {s.orders === 1 ? 'order' : 'orders'}{!waiting && !costMissing && !s.metaOff && <> · <span className={`font-semibold ${tone(s.contribution)}`}>{s.contribution > 0 && '+'}<Signed value={s.contribution} /></span></>}</p>
+      )}
+      {!waiting && !costMissing && !s.metaOff && s.testOrders + s.noStockOrders > 0 && <p>{money(s.contributionIfShipped)} if shipped</p>}
+      {idle ? null : costMissing ? <p className="text-warn">No cost</p> : waiting && s.spend > 0 ? <p className="text-warn">Assign ads first</p> : s.metaOff && s.orders > 0 ? <p className="text-warn">No ad data</p> : null}
+    </>
   )
 }
 

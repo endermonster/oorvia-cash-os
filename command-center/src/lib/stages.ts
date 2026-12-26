@@ -10,6 +10,17 @@ export const beforeStock = (stage: ProductStage) => BEFORE_STOCK.includes(stage)
 
 export type Standing = 'ships' | 'test' | 'no-stock'
 
+/** Going live for the first time needs the day its orders start shipping, unless one is set or an Indian supplier ships already. */
+export const needsShipDate = (p: { stage: ProductStage; shipsFrom: string | null; indianSupplier: boolean }, to: ProductStage) =>
+  to === 'live' && beforeStock(p.stage) && p.shipsFrom === null && !p.indianSupplier
+
+/** The day it entered today's stage. Null when that is where the record starts: the real day is not known. */
+export function stageSince(history: Product['history'] = []): string | null {
+  const last = history.at(-1)
+  const before = history.findLastIndex((c) => c.stage !== last?.stage)
+  return before === -1 ? null : history[before + 1].from
+}
+
 /** Names the orders an if-shipped figure adds back: tests, COD cancelled for want of stock, or both. */
 export function unshipped(stats: { testOrders: number; noStockOrders: number }[]): string {
   const tests = stats.some((s) => s.testOrders > 0), noStock = stats.some((s) => s.noStockOrders > 0)
