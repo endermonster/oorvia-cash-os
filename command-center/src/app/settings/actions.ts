@@ -12,6 +12,7 @@ import { selectAll } from '@/lib/paged'
 import {
   parseBank, parseCapital, parseCogs, parseEnd, parseFixedCost, parseGstCredit, parseGstEntry, parsePayment, parseRepaid, parseStage, rupeesToPaise,
   type CapitalInput, type FixedCostInput, type GstCreditInput, type GstEntryInput, type Parsed,
+  STAGE_LABEL,
 } from '@/lib/settings'
 import { dayText, importedText, money, monthText } from '@/lib/settings-view'
 import { supabase } from '@/lib/supabase'
@@ -131,8 +132,9 @@ export async function assignCampaign(_: ActionState, f: FormData): Promise<Actio
 export async function saveStage(_: ActionState, f: FormData): Promise<ActionState> {
   if (!(await allowedUser())) return UNAUTHORIZED
   return write('stage', parseStage(f, await products(), istNow(new Date()).today),
-    (v) => supabase().from('cc_products').update({ stage: v.stage, live_since: v.live_since }).eq('store_id', v.store_id).eq('sku', v.sku),
-    (v) => `${v.sku} is now ${v.stage.replace('_', ' ')}${v.live_since ? `; orders placed before ${v.live_since} count as tests` : ''}.`)
+    // A database trigger records the change and its day in cc_product_stages.
+    (v) => supabase().from('cc_products').update({ stage: v.stage, live_since: v.live_since, indian_supplier: v.indian_supplier }).eq('store_id', v.store_id).eq('sku', v.sku),
+    (v) => `${v.sku} saved: ${STAGE_LABEL[v.stage]}${v.indian_supplier ? ', Indian supplier' : v.live_since ? `; orders placed before ${v.live_since} count as tests` : ''}.`)
 }
 
 export async function addFixedCost(_: ActionState, f: FormData): Promise<ActionState> {

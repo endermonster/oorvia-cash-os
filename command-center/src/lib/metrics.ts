@@ -7,6 +7,7 @@ import {
 } from './calculator'
 import { addDays } from './dates'
 import { gatewayRate } from './pnl'
+import { standing, unshipped, type Standing } from './stages'
 import { fundsFresh, fundsMessage } from './meta/funds-level'
 import type { Data } from './data'
 import type {
@@ -171,7 +172,9 @@ export type StoreStats = Totals & {
   contribution: number
   /** Orders in the period that are tests, taken before the product had stock: they earn nothing in `contribution`. */
   testOrders: number
-  /** `contribution` had the test orders shipped: what judges the ads. Equal to it without tests. */
+  /** COD orders placed while the product was out of stock: counted as cancelled, so they earn nothing either. */
+  noStockOrders: number
+  /** `contribution` had every order shipped: what judges the ads. Equal to it without tests or stock gaps. */
   contributionIfShipped: number
   /** Spend whose ad URL matched no product handle. Already inside `spend`. */
   unmappedSpend: number
@@ -192,7 +195,7 @@ export type ProductStats = {
   product: Product
   orders: number; codOrders: number; unknownPayOrders: number; units: number; revenue: number; spend: number
   roas: number | null; economics: SkuEconomics | null; zone: RoasZone | null
-  contribution: number; contributionIfShipped: number; testOrders: number; ordersMissingCogs: number
+  contribution: number; contributionIfShipped: number; testOrders: number; noStockOrders: number; ordersMissingCogs: number
   /** Null without orders. `left` is what an order can spend on ads before it loses money. */
   split: OrderSplit | null
   /** Every closed shipment on record, whatever the period. */
@@ -523,15 +526,12 @@ export function createMetrics(d: Data) {
 
   // ── Aggregation ────────────────────────────────────────────────────────────
 
-  /**
-   * An order taken before its product ships (decided 2026-12-24): placed before the product's ships-from date, or any
-   * order of a Testing product that has no date yet.
-   */
-  function isTest(o: { storeId: StoreId; sku: string; date: string }): boolean {
+  /** Whether an order ships, by its product's stage that day (see stages.ts). One with no product set up does. */
+  function standingOf(o: { storeId: StoreId; sku: string; date: string; payment: OrderPayment }): Standing {
     const p = d.products.find((x) => x.storeId === o.storeId && x.sku === o.sku)
-    if (!p) return false
-    return p.liveSince ? o.date < p.liveSince : p.stage === 'testing'
+    return p ? standing(p, o.date, o.payment) : 'ships'
   }
+  const ordersThat = (s: Slice, is: Standing) => s.orders.reduce((n, o) => n + (standingOf(o) === is ? o.orders : 0), 0)
 
   /** What Money charges every order, delivered or not: checkout on its value, and the gateway when it was prepaid. */
   function orderFees(storeId: StoreId, payment: OrderPayment, value: number, gateways: string[] = []): number {
@@ -540,7 +540,7 @@ export function createMetrics(d: Data) {
   const cancelledFees = (s: Slice) => s.cancelled.reduce((sum, c) => sum + orderFees(c.storeId, c.payment, c.total, c.gateways) * (c.share ?? 1), 0)
 
   const contributionOf = (s: Slice, ifShipped = false) =>
-    s.orders.reduce((sum, o) => sum + (!ifShipped && isTest(o) ? -orderFees(o.storeId, o.payment, o.revenue) : profitBeforeAds(o)), 0)
+    s.orders.reduce((sum, o) => sum + (!ifShipped && standingOf(o) !== 'ships' ? -orderFees(o.storeId, o.payment, o.revenue) : profitBeforeAds(o)), 0)
     - cancelledFees(s)
     - s.spend.reduce((sum, c) => sum + c.spend, 0)
 
@@ -586,7 +586,8 @@ export function createMetrics(d: Data) {
       cpm: t.impressions > 0 ? (t.spend / t.impressions) * 1000 : null,
       ctr: ratio(t.clicks, t.impressions),
       contribution: contributionOf(slice),
-      testOrders: slice.orders.filter(isTest).reduce((sum, r) => sum + r.orders, 0),
+      testOrders: ordersThat(slice, 'test'),
+      noStockOrders: ordersThat(slice, 'no-stock'),
       contributionIfShipped: contributionOf(slice, true),
       unmappedSpend: slice.spend.filter((r) => r.sku === null).reduce((sum, r) => sum + r.spend, 0),
       unknownSkus: [...new Set([...slice.orders.map((r) => r.sku), ...uncosted])].filter((sku) => !d.products.some((x) => x.storeId === storeId && x.sku === sku)).sort(),
@@ -616,7 +617,8 @@ export function createMetrics(d: Data) {
       zone: roas === null || economics === null ? null : roasZone(roas, economics),
       contribution: contributionOf(slice),
       contributionIfShipped: contributionOf(slice, true),
-      testOrders: slice.orders.filter(isTest).reduce((s, r) => s + r.orders, 0),
+      testOrders: ordersThat(slice, 'test'),
+      noStockOrders: ordersThat(slice, 'no-stock'),
       ordersMissingCogs: slice.orders.reduce((s, r) => s + (r.ordersMissingCogs ?? 0), 0),
       split: splitOf(slice),
     }
@@ -847,9 +849,9 @@ export function createMetrics(d: Data) {
       if (!userPausedAds && s.contributionIfShipped < 0 && !out.some((c) => c.id === `${id}-below`)) {
         out.push({
           id: `${id}-loss`, tone: 'bad', storeId: id,
-          title: s.contribution < 0 ? `${store.name} is losing money` : `${store.name} would lose money if its test orders shipped`,
+          title: s.contribution < 0 ? `${store.name} is losing money` : `${store.name} would lose money if its ${unshipped([s])} shipped`,
           detail: [
-            `Profit (est.) ${inr(s.contribution)} ${p.id === 'today' ? 'today' : `over ${p.short}`}${s.testOrders > 0 ? `, ${inr(s.contributionIfShipped)} had test orders shipped` : ''}`,
+            `Profit (est.) ${inr(s.contribution)} ${p.id === 'today' ? 'today' : `over ${p.short}`}${s.testOrders + s.noStockOrders > 0 ? `, ${inr(s.contributionIfShipped)} had ${unshipped([s])} shipped` : ''}`,
             s.roas !== null && eco && breaksEven(eco) ? `ROAS ${fmtX(s.roas)} vs ${fmtX(eco.breakevenRoas)} breakeven` : null,
             s.spend > 0 ? `${inr(s.spend)} spent` : null,
           ].filter(Boolean).join(' · '),

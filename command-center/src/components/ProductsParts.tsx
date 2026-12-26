@@ -5,6 +5,7 @@ import { breaksEven } from '@/lib/calculator'
 import { fmtX, inr, MIN_SAMPLE, pct, type OrderSplit, type ProductStats } from '@/lib/metrics'
 import { versionLabel, type Family } from '@/lib/products'
 import { FIRST_COST_FROM, STAGE_LABEL, STAGES } from '@/lib/settings'
+import { beforeStock, unshipped } from '@/lib/stages'
 import type { SettingsProduct } from '@/lib/settings-load'
 import type { Listing } from '@/lib/shopify/catalog'
 import type { Campaign, Product } from '@/lib/types'
@@ -49,7 +50,7 @@ function SplitBar({ s, split, scale, waiting }: { s: ProductStats; split: OrderS
     <div className="mt-2.5 sm:mt-3">
       <p className="flex flex-wrap justify-between gap-x-3 text-xs leading-snug text-ink-3 sm:text-sm">
         <span>{split.left > 0 ? <><b className="font-semibold text-good">{inr(split.left)}</b> left for ads of {inr(split.order)}</> : <b className="font-semibold text-bad">Nothing left for ads of {inr(split.order)}</b>}{s.spend > 0 && <>, ads cost <b className="font-semibold text-ink">{inr(ad)}</b></>}</span>
-        {s.spend > 0 && !waiting && <span className={`font-semibold ${net < 0 ? 'text-bad' : 'text-good'}`}>{kept(net)}{s.testOrders > 0 ? ', if shipped' : ''}</span>}
+        {s.spend > 0 && !waiting && <span className={`font-semibold ${net < 0 ? 'text-bad' : 'text-good'}`}>{kept(net)}{s.testOrders + s.noStockOrders > 0 ? ', if shipped' : ''}</span>}
       </p>
       <div aria-hidden className="mt-1.5 flex h-2 sm:h-3">
         {PARTS.map(([k, , c]) => <span key={k} className={cell} style={{ width: w(split[k]), background: c }} />)}
@@ -92,7 +93,7 @@ export function stockText(stock: number | null | undefined, unitsPerDay: number)
 }
 
 const StageText = ({ p }: { p: Product }) => (
-  <><span className={`font-semibold ${p.stage === 'live' ? 'text-good' : p.stage === 'testing' ? 'text-warn' : 'text-ink-2'}`}>{STAGE_LABEL[p.stage]}</span>{p.liveSince ? `, ships from ${day(p.liveSince)}` : p.stage === 'testing' ? ', no ship date' : ''}</>
+  <><span className={`font-semibold ${p.stage === 'live' ? 'text-good' : beforeStock(p.stage) ? 'text-warn' : 'text-ink-2'}`}>{STAGE_LABEL[p.stage]}</span>{p.indianSupplier ? ', Indian supplier' : p.liveSince ? `, ships from ${day(p.liveSince)}` : beforeStock(p.stage) ? ', no ship date' : ''}</>
 )
 
 /** The call, or what it is waiting for: with some of the store's ads in no product, any advice here could be wrong. */
@@ -118,7 +119,7 @@ function Version({ s, badge, scale, today, waiting }: { s: ProductItem; badge: s
       <dl className={`grid grid-cols-3 gap-x-2 gap-y-2 sm:gap-x-4 sm:gap-y-3 ${badge ? '' : 'lg:grid-cols-6'}`}>
         <Fig k="ROAS" v={s.roas === null ? '–' : fmtX(s.roas)} cls={s.roas === null ? 'text-ink-3' : zone} sub={e === null ? 'needs a cost' : breaksEven(e) ? `needs ${fmtX(e.breakevenRoas)}` : 'never breaks even'} subCls={e === null ? 'text-warn' : undefined} />
         <Fig k="Orders" v={s.orders} sub={codShareLabel(s)} />
-        <Fig k="Profit (est.)" v={waiting ? money(s.contribution) : <>{s.contribution > 0 && '+'}<Signed value={s.contribution} /></>} cls={waiting ? 'text-ink-2' : tone(s.contribution)} sub={waiting && s.testOrders === 0 ? 'some ads missing' : s.testOrders > 0 ? `${inr(s.contributionIfShipped)} if shipped` : 'after ads'} />
+        <Fig k="Profit (est.)" v={waiting ? money(s.contribution) : <>{s.contribution > 0 && '+'}<Signed value={s.contribution} /></>} cls={waiting ? 'text-ink-2' : tone(s.contribution)} sub={waiting && s.testOrders + s.noStockOrders === 0 ? 'some ads missing' : s.testOrders + s.noStockOrders > 0 ? `${inr(s.contributionIfShipped)} if shipped` : 'after ads'} />
         <Fig k="Ad spend" v={inr(s.spend)} sub="Meta" />
         <Fig k="Stock" v={stock.v} cls={stock.low ? 'text-warn' : 'text-ink'} sub={stock.sub} subCls={stock.low ? 'text-warn' : undefined} />
         <Fig k="Unit cost" v={p.cogs === null ? 'Add it' : inr(p.cogs)} cls={p.cogs === null ? 'text-warn' : 'text-ink'} sub="ex-GST" />
@@ -163,9 +164,10 @@ function Forms({ s: { product: p }, setup, today }: { s: ProductItem; setup: Set
             <label className={label}>Stage<select name="stage" defaultValue={setup.stage} className={`${input} [&_option]:bg-raised`}>{STAGES.map((st) => <option key={st} value={st}>{STAGE_LABEL[st]}</option>)}</select></label>
             <label className={label}>Ships from<input name="ships" type="date" defaultValue={setup.shipsFrom ?? ''} className={input} /></label>
           </div>
+          <label className="flex min-h-9 w-fit cursor-pointer items-center gap-2 text-xs text-ink-2"><input name="india" type="checkbox" defaultChecked={setup.indianSupplier} className="size-4 accent-lime" />Indian supplier: test orders ship</label>
         </SettingsForm>
       </div>
-      <p className="mt-2.5 text-xs leading-snug text-ink-3">Orders before “Ships from” are tests and earn ₹0. A new cost counts from its date on. Change it in Shopify too, or the next sync puts Shopify’s back.{future.length > 0 && ` Already set: ${future.map((c) => `₹${rupees(c.cogsPaise)} from ${day(c.effectiveFrom)}`).join(', ')}.`}</p>
+      <p className="mt-2.5 text-xs leading-snug text-ink-3">Without an Indian supplier, orders before “Ships from” are tests and earn ₹0. While out of stock, COD orders count as cancelled and prepaid as normal. A stage counts from the day you save it, a new cost from its date on. Change it in Shopify too, or the next sync puts Shopify’s back.{future.length > 0 && ` Already set: ${future.map((c) => `₹${rupees(c.cogsPaise)} from ${day(c.effectiveFrom)}`).join(', ')}.`}</p>
       {setup.costs.length > 0 && (
         <details className="mt-1">
           <summary className="min-h-9 cursor-pointer py-2 text-xs text-ink-3 hover:text-ink">Cost history ({setup.costs.length})</summary>
@@ -300,7 +302,10 @@ export function productsVerdict(fams: Family<ProductStats>[], metaMissing = fals
   const withAds = fams.filter((f) => f.versions.some((s) => s.spend > 0))
   if (withAds.some((f) => f.versions.some((s) => s.ordersMissingCogs > 0))) return `${uncosted.length > 0 ? `No cost for ${uncosted.join(', ')}` : 'Some orders have no product cost'}: add it before you judge these.`
   const line = countLine(withAds, metaMissing)
-  return withAds.some((f) => f.versions.some((s) => s.testOrders > 0)) ? `${line} Tests count as if they shipped.` : line
+  const versions = withAds.flatMap((f) => f.versions)
+  if (!versions.some((s) => s.testOrders + s.noStockOrders > 0)) return line
+  const which = unshipped(versions)
+  return `${line} ${which === 'test orders' ? 'Tests' : which.charAt(0).toUpperCase() + which.slice(1)} count as if they shipped.`
 }
 
 function countLine(withAds: Family<ProductStats>[], metaMissing: boolean): string {

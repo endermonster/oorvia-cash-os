@@ -10,6 +10,7 @@ export type SettingsProduct = {
   storeId: string; sku: string; name: string; pricePaise: number; stage: ProductStage
   /** Orders before this day are tests; null when no date is set. */
   shipsFrom: string | null
+  indianSupplier: boolean
   /** Oldest first. */
   costs: { cogsPaise: number; effectiveFrom: string }[]
 }
@@ -33,13 +34,13 @@ function savedRows(detail: string | null): boolean {
 export async function loadProducts(): Promise<SettingsProduct[]> {
   const sb = supabase()
   const [products, costs] = await Promise.all([
-    selectAll<{ store_id: string; sku: string; name: string; price_paise: Num; stage: ProductStage; live_since: string | null }>(
-      () => sb.from('cc_products').select('store_id, sku, name, price_paise, stage, live_since').order('store_id').order('sku')),
+    selectAll<{ store_id: string; sku: string; name: string; price_paise: Num; stage: ProductStage; live_since: string | null; indian_supplier: boolean }>(
+      () => sb.from('cc_products').select('store_id, sku, name, price_paise, stage, live_since, indian_supplier').order('store_id').order('sku')),
     selectAll<{ store_id: string; sku: string; cogs_paise: Num; effective_from: string }>(
       () => sb.from('cc_cogs_history').select('store_id, sku, cogs_paise, effective_from').order('store_id').order('sku').order('effective_from')),
   ])
   return products.map((p) => ({
-    storeId: p.store_id, sku: p.sku, name: p.name, pricePaise: Number(p.price_paise), stage: p.stage, shipsFrom: p.live_since,
+    storeId: p.store_id, sku: p.sku, name: p.name, pricePaise: Number(p.price_paise), stage: p.stage, shipsFrom: p.live_since, indianSupplier: p.indian_supplier,
     costs: costs.filter((c) => c.store_id === p.store_id && c.sku === p.sku).map((c) => ({ cogsPaise: Number(c.cogs_paise), effectiveFrom: c.effective_from })),
   }))
 }

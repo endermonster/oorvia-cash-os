@@ -62,6 +62,9 @@ it('productsVerdict counts versions of one product together', () => {
   expect(productsVerdict([], true)).toMatch(/Meta is not connected/)
   const test = fam(copy({ spend: 1, testOrders: 5, contribution: -100, contributionIfShipped: 500 }, 'KV-DHS'))
   expect(productsVerdict([test])).toBe('The one product with ads is paying for them. Tests count as if they shipped.')
+  const short = { spend: 1, noStockOrders: 5, contribution: -100, contributionIfShipped: 500 }
+  expect(productsVerdict([fam(copy(short, 'KV-DHS'))])).toBe('The one product with ads is paying for them. Out-of-stock orders count as if they shipped.')
+  expect(productsVerdict([fam(copy({ ...short, testOrders: 2 }, 'KV-DHS'))])).toMatch(/ Test and out-of-stock orders count as if they shipped\.$/)
   const uncosted = fam(copy({ spend: 1, contributionIfShipped: 500, ordersMissingCogs: 1 }, 'KV-DHS'), copy({}))
   expect(productsVerdict([uncosted, win])).toMatch(/add it before you judge/)
   expect(abVerdict(uncosted)).toMatch(/no cost/)
@@ -69,7 +72,7 @@ it('productsVerdict counts versions of one product together', () => {
 })
 
 it('one card holds both versions, each with its own form', () => {
-  const item = (s: ProductStats): ProductItem => ({ ...s, listing: null, unitsPerDay: 1, metaOff: false, setup: { storeId: 'kaiven', sku: s.product.sku, name: s.product.name, pricePaise: 149900, stage: 'live', shipsFrom: '2026-12-15', costs: [] } })
+  const item = (s: ProductStats): ProductItem => ({ ...s, listing: null, unitsPerDay: 1, metaOff: false, setup: { storeId: 'kaiven', sku: s.product.sku, name: s.product.name, pricePaise: 149900, stage: 'live', shipsFrom: '2026-12-15', indianSupplier: false, costs: [] } })
   const items = [item(copy({}, 'KV-DHS')), item(copy({}))]
   const f = families(items, items.map((s) => s.product))[0]
   const html = renderToStaticMarkup(<FamilyCard f={f} scale={splitScale(items)} storeName="Kaiven" today={MOCK.today} />)

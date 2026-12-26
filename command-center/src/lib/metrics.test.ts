@@ -4,7 +4,7 @@ import {
   RESOLVED, STORES, TODAY,
 } from './mock'
 import { clampCustom, createMetrics, historyDaysFor, MIN_SAMPLE, type RateWindow } from './metrics'
-import type { AdAccountFunds, Campaign, CampaignDay, OrderDay, ResolvedDay, StoreId } from './types'
+import type { AdAccountFunds, Campaign, CampaignDay, OrderDay, Product, ResolvedDay, StoreId } from './types'
 
 const m = createMetrics(MOCK)
 const { campaigns, deliveryRate, profitBeforeAds, productOf, resolvePeriod, series, skuEconomics, storeStats } = m
@@ -451,6 +451,49 @@ describe('test orders (taken before the product ships)', () => {
 
   it('a product past testing with no date ships all its orders', () => {
     expect(stats(at({ stage: 'failed', liveSince: '' })).testOrders).toBe(0)
+  })
+})
+
+describe('stages by day', () => {
+  const [d2, d1] = [addDays(TODAY, -2), addDays(TODAY, -1)]
+  const row = (date: string, payment: OrderDay['payment'], orders: number): OrderDay => ({ date, storeId: 'selnova', sku: 'SN-PDRN', payment, orders, units: orders, revenue: 1500 * orders, cogs: 350 * orders, slabs500: orders, slabsKg: orders })
+  const stats = (over: Partial<Product>, orders: OrderDay[]) => {
+    const x = createMetrics({ ...MOCK, orders, campaignDays: [], products: PRODUCTS.map((p) => (p.sku === 'SN-PDRN' ? { ...p, ...over } : p)) })
+    return { s: x.storeStats('selnova', x.resolvePeriod('7d')), before: (o: OrderDay) => x.profitBeforeAds(o) }
+  }
+
+  it('a test with an Indian supplier ships and counts as normal', () => {
+    for (const stage of ['testing', 'passed'] as const) {
+      const { s, before } = stats({ stage, liveSince: '', indianSupplier: true }, [row(d1, 'cod', 4)])
+      expect(s.testOrders).toBe(0)
+      expect(s.contribution).toBeCloseTo(before(row(d1, 'cod', 4)), 6)
+      expect(stats({ stage, liveSince: '' }, [row(d1, 'cod', 4)]).s.testOrders).toBe(4)
+    }
+  })
+
+  it('out of stock: COD is cancelled and loses its fee, prepaid counts as normal', () => {
+    const { s, before } = stats({ stage: 'out_of_stock', liveSince: d2, indianSupplier: true }, [row(d1, 'cod', 4), row(d1, 'prepaid', 2)])
+    expect(s).toMatchObject({ orders: 6, noStockOrders: 4, testOrders: 0 })
+    expect(s.contribution).toBeCloseTo(before(row(d1, 'prepaid', 2)) - 120, 6)
+    expect(s.contributionIfShipped).toBeCloseTo(before(row(d1, 'prepaid', 2)) + before(row(d1, 'cod', 4)), 6)
+  })
+
+  it('the losing-money call names out-of-stock orders, not tests', () => {
+    const d = { ...MOCK, orders: [row(d1, 'cod', 4)], products: PRODUCTS.map((p) => (p.sku === 'SN-PDRN' ? { ...p, stage: 'out_of_stock' as const, liveSince: d2 } : p)),
+      campaignDays: MOCK.campaignDays.filter((c) => c.storeId === 'selnova' && c.date === d1).map((c) => ({ ...c, spend: 50_000 })) }
+    const x = createMetrics(d), loss = x.calls(x.resolvePeriod('7d'), ['selnova']).find((c) => c.id === 'selnova-loss')
+    if (loss) expect(loss.detail).toContain('had out-of-stock orders shipped')
+    else throw new Error('no loss call')
+  })
+
+  it('each order keeps the stage of its own day, whatever the product is now', () => {
+    const history: Product['history'] = [
+      { from: '2026-01-01', stage: 'testing', indianSupplier: false },
+      { from: d1, stage: 'testing', indianSupplier: true },
+      { from: TODAY, stage: 'out_of_stock', indianSupplier: true },
+    ]
+    const { s } = stats({ stage: 'live', liveSince: '', history }, [row(d2, 'cod', 1), row(d1, 'cod', 2), row(TODAY, 'cod', 4)])
+    expect(s).toMatchObject({ testOrders: 1, noStockOrders: 4 })
   })
 })
 

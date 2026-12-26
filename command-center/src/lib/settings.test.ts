@@ -49,6 +49,12 @@ describe('parseCogs and parseStage', () => {
     expect(stage({ stage: 'paused' })).toBe('Unknown stage')
     expect(stage({ stage: 'failed' })).toBe('2026-12-25') // a test that never shipped: its orders stay tests
     expect(stage({ stage: 'failed' }, [{ storeId: 'kaiven', sku: 'KV-DHS', stage: 'live' }])).toBeNull()
+    expect(stage({ stage: 'passed' })).toBeNull() // still waiting for stock
+    expect(stage({ stage: 'out_of_stock' }, [{ storeId: 'kaiven', sku: 'KV-DHS', stage: 'passed' }])).toBe('2026-12-25')
+    // An Indian supplier ships from the start: no date to give, and no order to keep as a test.
+    expect(stage({ stage: 'live', india: 'on' })).toBeNull()
+    expect(stage({ stage: 'failed', india: 'on' })).toBeNull()
+    expect(parseStage(form({ store: 'kaiven', sku: 'KV-DHS', stage: 'testing', india: 'on' }), PRODUCTS, '2026-12-24')).toMatchObject({ value: { stage: 'testing', indian_supplier: true } })
   })
 })
 

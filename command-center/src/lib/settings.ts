@@ -3,6 +3,7 @@
  * error message out. Money is typed in rupees and stored in integer paise.
  */
 import { addDays } from './dates'
+import { beforeStock } from './stages'
 import type { ProductStage } from './types'
 
 export type Parsed<T> = { ok: true; value: T } | { ok: false; error: string }
@@ -28,8 +29,10 @@ export function isoDate(v: Field): string | null {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === t ? t : null
 }
 
-export const STAGES: ProductStage[] = ['testing', 'live', 'out_of_stock', 'failed']
-export const STAGE_LABEL: Record<ProductStage, string> = { testing: 'Testing', live: 'Live', out_of_stock: 'Out of stock', failed: 'Failed' }
+export const STAGES: ProductStage[] = ['research', 'building', 'testing', 'passed', 'live', 'out_of_stock', 'failed']
+export const STAGE_LABEL: Record<ProductStage, string> = {
+  research: 'Research', building: 'Building', testing: 'Testing', passed: 'Passed, stock coming', live: 'Live', out_of_stock: 'Out of stock', failed: 'Failed',
+}
 
 /** The store must be one we know; '' means none (a VXP-wide cost). */
 function storeOf(v: Field, storeIds: string[], allowNone: boolean): Parsed<string | null> {
@@ -63,8 +66,8 @@ export function parseCogs(f: { get(k: string): Field }, products: { storeId: str
   return { ok: true, value: { store_id: store, sku, cogs_paise: cogs, effective_from: from } }
 }
 
-/** `live_since`: the ships-from date. Orders placed before it are tests. */
-export type StageInput = { store_id: string; sku: string; stage: ProductStage; live_since: string | null }
+/** `live_since`: the ships-from date. Without an Indian supplier, orders placed before it are tests. */
+export type StageInput = { store_id: string; sku: string; stage: ProductStage; live_since: string | null; indian_supplier: boolean }
 /** `today`: IST, YYYY-MM-DD. */
 export function parseStage(f: { get(k: string): Field }, products: { storeId: string; sku: string; stage: ProductStage }[], today: string): Parsed<StageInput> {
   const store = text(f.get('store')), sku = text(f.get('sku')), stage = text(f.get('stage')) as ProductStage
@@ -74,10 +77,11 @@ export function parseStage(f: { get(k: string): Field }, products: { storeId: st
   const typed = text(f.get('ships'))
   let shipsFrom = typed === '' ? null : isoDate(typed)
   if (typed !== '' && shipsFrom === null) return fail('“Ships from” must be a real date')
-  if (stage === 'live' && shipsFrom === null) return fail('A live product needs the date its orders start shipping')
+  const india = f.get('india') === 'on'
+  if (stage === 'live' && shipsFrom === null && !india) return fail('A live product needs the date its orders start shipping')
   // A test that ends without ever shipping: its orders so far, today's included, must stay tests.
-  if (shipsFrom === null && product.stage === 'testing' && stage !== 'testing') shipsFrom = addDays(today, 1)
-  return { ok: true, value: { store_id: store, sku, stage, live_since: shipsFrom } }
+  if (shipsFrom === null && !india && beforeStock(product.stage) && !beforeStock(stage)) shipsFrom = addDays(today, 1)
+  return { ok: true, value: { store_id: store, sku, stage, live_since: shipsFrom, indian_supplier: india } }
 }
 
 export type FixedCostInput = {

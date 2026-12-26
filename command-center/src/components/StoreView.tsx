@@ -10,7 +10,10 @@ import { atBreakeven, nearBreakevenWord, RoasTrack } from './RoasTrack'
 import { Delta, Signed, StoreDot, tone } from './bits'
 
 const STAGE: Record<ProductStage, { label: string; tone: string }> = {
+  research: { label: 'Research', tone: 'text-ink-3' },
+  building: { label: 'Building', tone: 'text-ink-3' },
   testing: { label: 'Testing', tone: 'text-ink-3' },
+  passed: { label: 'Passed, stock coming', tone: 'text-warn' },
   live: { label: 'Live', tone: 'text-good' },
   out_of_stock: { label: 'Out of stock', tone: 'text-warn' },
   failed: { label: 'Failed', tone: 'text-bad' },
@@ -99,8 +102,8 @@ export function StoreView({ id, view, period, m, orders }: { id: StoreId; view: 
           <p className="label">Profit (est.) · {period.short} · Estimate</p>
           <p className={`mt-1 text-[clamp(2.6rem,3.6vw,3.25rem)] font-bold leading-none tracking-[-0.035em] ${tone(s.contribution)}`}>{s.contribution > 0 ? '+' : ''}<Signed value={s.contribution} /></p>
           {s.contribution < 0 && <p className="mt-1 text-xs text-bad">loss this period</p>}
-          <p className="mt-1 text-sm text-ink-2">{s.orders} orders{s.testOrders > 0 && `, ${s.testOrders === s.orders ? 'all' : s.testOrders} tests earning ₹0`}</p>
-          {s.testOrders > 0 && <p className="mt-0.5 text-sm text-ink-3">{s.contributionIfShipped > 0 ? '+' : ''}{inr(s.contributionIfShipped)} had they shipped</p>}
+          <p className="mt-1 text-sm text-ink-2">{s.orders} orders{s.testOrders > 0 && `, ${s.testOrders === s.orders ? 'all' : s.testOrders} tests earning ₹0`}{s.noStockOrders > 0 && `, ${s.noStockOrders} COD out of stock, counted as cancelled`}</p>
+          {s.testOrders + s.noStockOrders > 0 && <p className="mt-0.5 text-sm text-ink-3">{s.contributionIfShipped > 0 ? '+' : ''}{inr(s.contributionIfShipped)} had they shipped</p>}
         </div>
       </section>
 

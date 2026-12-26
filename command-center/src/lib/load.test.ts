@@ -39,14 +39,15 @@ describe('currentCogs and mapProduct', () => {
 
   it('converts paise to rupees and attaches the current cost', () => {
     const p = mapProduct(
-      { store_id: 'kaiven', sku: 'KV-DHS', name: 'Scalp Serum', price_paise: '149900', packed_weight_grams: '500', handle: 'deoxyribose-scalp-serum', stage: 'testing', live_since: '2026-11-10' },
+      { store_id: 'kaiven', sku: 'KV-DHS', name: 'Scalp Serum', price_paise: '149900', packed_weight_grams: '500', handle: 'deoxyribose-scalp-serum', stage: 'testing', live_since: '2026-11-10', indian_supplier: true },
       currentCogs(rows, '2026-11-18'),
+      ['kaiven', 'oorvia'].map((store_id) => ({ store_id, sku: 'KV-DHS', from_date: '2026-01-01', stage: 'testing', indian_supplier: store_id === 'kaiven' })),
     )
-    expect(p).toEqual({ ...product, cogs: 400.5 })
+    expect(p).toEqual({ ...product, cogs: 400.5, indianSupplier: true, history: [{ from: '2026-01-01', stage: 'testing', indianSupplier: true }] })
   })
 
   it('gives a product with no cost on record null, never 0, and does not throw', () => {
-    const p = mapProduct({ store_id: 'oorvia', sku: 'X', name: 'X', price_paise: 100, packed_weight_grams: 1, handle: 'x', stage: 'live', live_since: null }, new Map())
+    const p = mapProduct({ store_id: 'oorvia', sku: 'X', name: 'X', price_paise: 100, packed_weight_grams: 1, handle: 'x', stage: 'live', live_since: null, indian_supplier: false }, new Map())
     expect(p.cogs).toBeNull()
     expect(p.liveSince).toBe('')
   })

@@ -28,11 +28,16 @@ export type Product = {
   liveSince: string
   /** Shopify product handle. A Meta campaign maps to this SKU when its ads land on `/products/{handle}`. */
   handle: string
-  /** Set by hand: Testing while ads test it, Live once stock lands in India. With no ships-from date, a Testing product's orders are all tests. */
+  /** Today's stage, set by hand. What it does to an order is in `standing` (stages.ts). */
   stage: ProductStage
+  /** Someone in India stocks it, so its orders ship even during a test. */
+  indianSupplier?: boolean
+  /** Oldest first: the stage and supplier from each day on. Source: `cc_product_stages`, written by a trigger on every change. */
+  history?: StageChange[]
 }
 
-export type ProductStage = 'testing' | 'live' | 'out_of_stock' | 'failed'
+export type ProductStage = 'research' | 'building' | 'testing' | 'passed' | 'live' | 'out_of_stock' | 'failed'
+export type StageChange = { from: string; stage: ProductStage; indianSupplier: boolean }
 
 export type PaymentType = 'cod' | 'prepaid'
 

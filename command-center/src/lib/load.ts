@@ -26,8 +26,9 @@ export type StoreRow = {
   id: string; name: string; live_since: string | null; gateways: string[] | null; gateway_pct: Num
 }
 export type ProductRow = {
-  store_id: string; sku: string; name: string; price_paise: Num; packed_weight_grams: Num; handle: string; stage: string; live_since: string | null
+  store_id: string; sku: string; name: string; price_paise: Num; packed_weight_grams: Num; handle: string; stage: string; live_since: string | null; indian_supplier: boolean
 }
+export type StageRow = { store_id: string; sku: string; from_date: string; stage: string; indian_supplier: boolean }
 export type CogsRow = { store_id: string; sku: string; cogs_paise: Num; effective_from: string }
 export type OrderDayRow = {
   date: string; store_id: string; sku: string; payment: string; orders: Num; units: Num; revenue: Num; cogs: Num; slabs500: Num; slabs_kg: Num
@@ -78,10 +79,13 @@ export function currentCogs(rows: CogsRow[], today: string): Map<string, number>
 }
 
 /** A product with no cost on record gets `cogs: null`, never 0: its breakeven is not computed. */
-export function mapProduct(r: ProductRow, cogs: Map<string, number>): Product {
+/** `stages`: oldest first. */
+export function mapProduct(r: ProductRow, cogs: Map<string, number>, stages: StageRow[] = []): Product {
   return {
     sku: r.sku, storeId: sid(r.store_id), name: r.name, price: n(r.price_paise) / 100, cogs: cogs.get(`${r.store_id}:${r.sku}`) ?? null,
     packedWeightGrams: n(r.packed_weight_grams), liveSince: r.live_since ?? '', handle: r.handle, stage: r.stage as ProductStage,
+    indianSupplier: r.indian_supplier,
+    history: stages.filter((s) => s.store_id === r.store_id && s.sku === r.sku).map((s) => ({ from: s.from_date, stage: s.stage as ProductStage, indianSupplier: s.indian_supplier })),
   }
 }
 
@@ -458,10 +462,11 @@ export async function loadData(now = new Date(), historyDays = HISTORY_DAYS): Pr
 
   // Cash and sync start with everything else, not after it: sync waits only for the store list.
   const storesRead = readStores(sb)
-  const [{ stores }, productRows, cogsRows, orders, ordersToday, ordersYesterday, campaignRows, campaignDays, campsToday, campsYesterday, resolved, recent, cancelled, fixedRows, cash, sync] =
+  const [{ stores }, productRows, stageRows, cogsRows, orders, ordersToday, ordersYesterday, campaignRows, campaignDays, campsToday, campsYesterday, resolved, recent, cancelled, fixedRows, cash, sync] =
     await Promise.all([
       storesRead,
-      selectAll<ProductRow>(() => sb.from('cc_products').select('store_id, sku, name, price_paise, packed_weight_grams, handle, stage, live_since').order('store_id').order('sku')),
+      selectAll<ProductRow>(() => sb.from('cc_products').select('store_id, sku, name, price_paise, packed_weight_grams, handle, stage, live_since, indian_supplier').order('store_id').order('sku')),
+      selectAll<StageRow>(() => sb.from('cc_product_stages').select('store_id, sku, from_date, stage, indian_supplier').order('store_id').order('sku').order('from_date')),
       selectAll<CogsRow>(() => sb.from('cc_cogs_history').select('store_id, sku, cogs_paise, effective_from').order('store_id').order('sku').order('effective_from')),
       selectAll<OrderDayRow>(() => sb.from('cc_order_days').select(`date, ${dayCols}`).gte('date', since).order('date').order('store_id').order('sku').order('payment')),
       selectAll<OrderHourRow>(() => sb.from('cc_order_hours').select(`hour, ${orderCols}`).eq('date', today).order('hour').order('store_id').order('sku').order('payment')),
@@ -498,7 +503,7 @@ export async function loadData(now = new Date(), historyDays = HISTORY_DAYS): Pr
   const runRatePaise = monthlyRunRate(fixedRows.map((r) => ({
     storeId: r.store_id, name: r.name, amountPaise: n(r.amount_paise), frequency: r.frequency, startDate: r.start_date, endDate: r.end_date, gstInclusive: r.gst_inclusive,
   })), today)
-  const products = productRows.map((r) => mapProduct(r, cogs))
+  const products = productRows.map((r) => mapProduct(r, cogs, stageRows))
   return {
     now, today, nowHour, nowMinute, source: 'supabase',
     stores,

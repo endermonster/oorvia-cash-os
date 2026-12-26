@@ -54,6 +54,8 @@ describe('verdict with stopped ads', () => {
     expect(verdict(test, () => false)).toBe('The Selnova test would cover ad spend if test orders shipped. Kaiven and Oorvia are paying for themselves.')
     const mixed = stores.map((s) => ({ ...s, orders: 20, testOrders: s.store.id === 'selnova' ? 5 : 0, contribution: s.store.id === 'selnova' ? -1 : 500 }))
     expect(verdict(mixed.filter((s) => s.store.id === 'selnova'), () => false)).toBe('Selnova would cover ad spend if test orders shipped.')
+    const short = mixed.filter((s) => s.store.id === 'selnova').map((s) => ({ ...s, testOrders: 0, noStockOrders: 5 }))
+    expect(verdict(short, () => false)).toBe('Selnova would cover ad spend if out-of-stock orders shipped.')
     expect(missingCostLead(test.filter((s) => s.store.id === 'selnova'))).toBe('Profit if shipped is overstated')
     expect(missingCostLead(mixed)).toBe('Profit is overstated')
     const failing = test.filter((s) => s.store.id === 'selnova').map((s) => ({ ...s, contributionIfShipped: -1 }))

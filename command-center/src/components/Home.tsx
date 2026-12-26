@@ -4,6 +4,7 @@ import { breaksEven, noBreakevenText, type Breakeven } from '@/lib/calculator'
 import { fmtX, inr, pct, PERIODS, type Call, type Metrics, type Period, type Portfolio, type StoreStats } from '@/lib/metrics'
 import { href, type ViewState } from '@/lib/nav'
 import { istNow } from '@/lib/dates'
+import { unshipped } from '@/lib/stages'
 import type { StoreId } from '@/lib/types'
 import { Delta, rateSourceNote, Signed, tone } from './bits'
 import { HighlightStatus, HighlightValue, LinkedHighlight } from './LinkedHighlight'
@@ -165,8 +166,9 @@ export function testLabel({ orders, testOrders }: Pick<StoreStats, 'orders' | 't
 
 /** Says why a store's orders earn nothing in the projected profit; null when every order ships. */
 export function testNote(stores: StoreStats[]): string | null {
-  const hit = stores.filter((s) => s.testOrders > 0)
-  return hit.length === 0 ? null : `Test orders earn ₹0, no stock yet: ${hit.map((s) => `${s.store.name} ${s.testOrders}`).join(', ')}`
+  const list = (n: (s: StoreStats) => number) => stores.filter((s) => n(s) > 0).map((s) => `${s.store.name} ${n(s)}`).join(', ')
+  const tests = list((s) => s.testOrders), noStock = list((s) => s.noStockOrders)
+  return [tests && `Test orders earn ₹0, no stock yet: ${tests}`, noStock && `Out of stock, COD counted as cancelled: ${noStock}`].filter(Boolean).join(' · ') || null
 }
 
 /** Cells share one first baseline, so a row's primary figures sit on one line and sub-lines hang below. */
@@ -426,13 +428,13 @@ export function verdict(stores: StoreStats[], notConnected: (id: StoreId) => boo
     const who = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
     return `${sentence(who)} ${names.length === 1 ? 'looks' : 'look'} profitable, but costs are missing.${others.length > 0 ? ` ${verdict(others, notConnected)}` : ''}`
   }
-  // Only its test orders make it pay: that is a forecast, never said as fact beside a loss.
+  // Only orders that did not ship make it pay: that is a forecast, never said as fact beside a loss.
   const wouldPay = withAds.filter((s) => s.contributionIfShipped >= 0 && s.contribution < 0)
   if (wouldPay.length > 0) {
     const others = withAds.filter((s) => !wouldPay.includes(s))
     const names = wouldPay.map(verdictName)
     const who = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
-    return `${sentence(who)} would cover ad spend if test orders shipped.${others.length > 0 ? ` ${verdict(others, notConnected)}` : ''}`
+    return `${sentence(who)} would cover ad spend if ${unshipped(wouldPay)} shipped.${others.length > 0 ? ` ${verdict(others, notConnected)}` : ''}`
   }
   const paying = withAds.filter((s) => s.contributionIfShipped >= 0).map(verdictName)
   const losing = withAds.filter((s) => s.contributionIfShipped < 0).map(verdictName)
