@@ -7,13 +7,12 @@ import { MOCK } from '@/lib/mock'
 import { families } from '@/lib/products'
 import { stageSince } from '@/lib/stages'
 import { columns, ProductsBoard, type BoardCard } from './ProductsBoard'
-import { abVerdict, CardFigures, FamilyCard, productsVerdict, splitScale, stockText, type ProductItem } from './ProductsParts'
+import { CardFigures, FamilyCard, splitScale, stockText, type ProductItem } from './ProductsParts'
 
 const m = createMetrics(MOCK)
 const week = m.resolvePeriod('7d')
 const base = m.productStats(MOCK.products.find((x) => x.sku === 'KV-DHS')!, week)
 const copy = (over: Partial<ProductStats>, sku = 'KV-DHS-B'): ProductStats => ({ ...base, ...over, product: { ...base.product, sku } })
-const fam = (...v: ProductStats[]) => families(v, v.map((s) => s.product))[0]
 
 describe('productStats', () => {
   it('adds up to the store, with no spend outside a product', () => {
@@ -37,15 +36,6 @@ it('an order with no payment type, for a product with none known, splits under t
   const at = (payment: 'unknown' | 'cod' | 'prepaid') => createMetrics({ ...MOCK, orders: [{ ...row, payment }] }).productStats(base.product, week)
   const worse = at('cod').contributionIfShipped <= at('prepaid').contributionIfShipped ? at('cod') : at('prepaid')
   expect(at('unknown').split).toEqual(worse.split)
-})
-
-describe('abVerdict', () => {
-  it('names the leader per order and says when it is too early', () => {
-    const f = fam(copy({ orders: 45, spend: 900, contributionIfShipped: 2250 }, 'KV-DHS'), copy({ orders: 6, spend: 900, contributionIfShipped: -3186 }))
-    expect(abVerdict(f)).toBe('A is ahead: ₹50 kept per order, against ₹531 lost on B. Too early to call: B has 6 orders.')
-    expect(abVerdict(fam(base))).toBeNull()
-    expect(abVerdict(fam(base, copy({ spend: 0 })))).toMatch(/nothing to compare/)
-  })
 })
 
 describe('board', () => {
@@ -82,24 +72,6 @@ it('stockText reads pace, owed units and untracked stock', () => {
   expect(stockText(null, 3).v).toBe('–')
 })
 
-it('productsVerdict counts versions of one product together', () => {
-  const win = fam(copy({ spend: 1, contributionIfShipped: 500 }, 'KV-DHS'), copy({ spend: 1, contributionIfShipped: -100 }))
-  const lose = fam(copy({ spend: 1, contributionIfShipped: -1 }, 'KV-DHS'))
-  expect(productsVerdict([win, lose])).toBe('One of two products is paying for its ads.')
-  expect(productsVerdict([lose])).toMatch(/isn’t paying/)
-  expect(productsVerdict([])).toMatch(/No product had ads/)
-  expect(productsVerdict([], true)).toMatch(/Meta is not connected/)
-  const test = fam(copy({ spend: 1, testOrders: 5, contribution: -100, contributionIfShipped: 500 }, 'KV-DHS'))
-  expect(productsVerdict([test])).toBe('The one product with ads is paying for them. Tests count as if they shipped.')
-  const short = { spend: 1, noStockOrders: 5, contribution: -100, contributionIfShipped: 500 }
-  expect(productsVerdict([fam(copy(short, 'KV-DHS'))])).toBe('The one product with ads is paying for them. Out-of-stock orders count as if they shipped.')
-  expect(productsVerdict([fam(copy({ ...short, testOrders: 2 }, 'KV-DHS'))])).toMatch(/ Test and out-of-stock orders count as if they shipped\.$/)
-  const uncosted = fam(copy({ spend: 1, contributionIfShipped: 500, ordersMissingCogs: 1 }, 'KV-DHS'), copy({}))
-  expect(productsVerdict([uncosted, win])).toMatch(/add it before you judge/)
-  expect(abVerdict(uncosted)).toMatch(/no cost/)
-  expect(productsVerdict([uncosted], false, ['ADD-ON'])).toBe('No cost for ADD-ON: add it before you judge these.')
-})
-
 it('one card holds both versions, each with its own form', () => {
   const item = (s: ProductStats): ProductItem => ({ ...s, listing: null, unitsPerDay: 1, metaOff: false, setup: { storeId: 'kaiven', sku: s.product.sku, name: s.product.name, pricePaise: 149900, stage: 'live', shipsFrom: '2026-12-15', indianSupplier: false, costs: [] } })
   const items = [item(copy({}, 'KV-DHS')), item(copy({}))]
@@ -110,6 +82,6 @@ it('one card holds both versions, each with its own form', () => {
   expect(html).toContain('name="sku" value="KV-DHS-B"')
   expect(html).toContain('value="2026-01-01"') // a first cost starts before any order
   const held = renderToStaticMarkup(<FamilyCard f={f} scale={splitScale(items)} storeName="Kaiven" today={MOCK.today} waiting />)
-  expect(held.match(/Assign ads first/g)).toHaveLength(2) // no Scale or Cut while ad spend is missing from the versions
-  expect(held).not.toMatch(/Scale<|Hold<|Cut or fix<|is ahead/)
+  expect(held.match(/>Assign ads</g)).toHaveLength(2) // both versions say their figures miss some ads
+  expect(html + held).not.toMatch(/Scale<|Hold<|Cut or fix<|is ahead/)
 })

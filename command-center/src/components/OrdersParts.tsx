@@ -1,10 +1,9 @@
 import Link from 'next/link'
-import { AlertTriangle, ChevronRight, Search } from 'lucide-react'
+import { ChevronRight, Search } from 'lucide-react'
 import { inr, pct } from '@/lib/metrics'
 import { rateOf, STATUS_LABEL, type OrderStats, type OrderView, type Outcome, type RateRow } from '@/lib/orders'
 import { gatewayOf } from '@/lib/settlements'
-import type { StoreId } from '@/lib/types'
-import { StoreDot, type VfState } from './bits'
+import { Fold, Heading, Tile } from './Tile'
 
 const rs = (paise: number) => inr(paise / 100)
 const day = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' })
@@ -22,7 +21,7 @@ export type MonthNav = {
   next: (MonthName & { href: string }) | null
 }
 
-const seg = 'flex h-[30px] items-center rounded-[0.6rem] px-3 text-sm font-medium whitespace-nowrap transition-colors'
+const seg = 'flex h-9 shrink-0 items-center sm:h-8 rounded-[0.6rem] px-3 text-sm font-medium whitespace-nowrap transition-colors'
 
 /** Month pill: previous (link), current (on), next (link, only when it exists). Short names below `sm`. */
 export function MonthPill({ nav }: { nav: MonthNav }) {
@@ -36,64 +35,17 @@ export function MonthPill({ nav }: { nav: MonthNav }) {
   )
 }
 
-/** The verdict first: are orders coming back, and is the delivery data fresh enough to trust. */
-export function OrdersVerdict({ s, context, monthName, short, nav, vf }: {
-  s: OrderStats; context: string; monthName: string; short: string; nav: MonthNav; vf: VfState
-}) {
-  const verdict = s.rtoRate === null
-    ? `Nothing resolved yet for ${monthName}.`
-    : s.rto === 0
-      ? 'Every resolved order was delivered.'
-      : `${pct(s.rtoRate, 1)} of resolved orders came back, costing ${rs(s.rtoChargesPaise)} in vFulfill charges.`
+/** The month in numbers. RTO cost is a cost, not a signed result: no red. `noData`: orders vFulfill's export should cover but doesn't. */
+export function OrderTiles({ s, noData = 0, how }: { s: OrderStats; noData?: number; how: React.ReactNode }) {
+  const waiting = s.notShipped - noData
   return (
-    <section aria-label="Verdict" className="glass rise grid gap-x-8 gap-y-4 px-5 py-4 lg:grid-cols-[minmax(0,1fr)_auto_auto]">
-      <div className="flex flex-wrap items-center justify-between gap-3 lg:col-span-3">
-        <p className="label">{context}</p>
-        <MonthPill nav={nav} />
-      </div>
-      <div className="min-w-0 lg:self-center">
-        <h1 className="text-balance text-[clamp(1.75rem,2.7vw,2.6rem)] font-bold leading-[1.08] tracking-[-0.03em]">{verdict}</h1>
-        {vf.stale
-          ? <p className="mt-1 flex max-w-[75ch] items-start gap-1.5 text-[0.8125rem] text-warn"><AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />The vFulfill shipments data {vf.phrase}: orders shipped since may read No shipment data.</p>
-          : <p className="mt-1 text-xs text-ink-3">The vFulfill shipments data {vf.phrase}</p>}
-      </div>
-      <div className="border-line lg:border-l lg:pl-8">
-        <p className="label">Delivered · {short} · vFulfill</p>
-        <div className="mt-1 flex flex-wrap items-baseline gap-x-4 gap-y-1">
-          <p className="text-[clamp(2.6rem,3.6vw,3.25rem)] font-bold leading-none tracking-[-0.035em]">{s.delivered}<span className="ml-2 text-lg font-medium tracking-normal text-ink-2">delivered</span></p>
-          <span className="text-sm text-ink-2">{s.rto} RTO{s.rtoShareOfAll !== null && <> ({pct(s.rtoShareOfAll, 1)} of all orders)</>}{s.rtoRate !== null && <> · {pct(1 - s.rtoRate)} of resolved delivered</>}</span>
-        </div>
-      </div>
-      <div className="border-line lg:border-l lg:pl-8">
-        <p className="label">Booked · {short} · Shopify</p>
-        <p className="mt-1 text-[clamp(2.6rem,3.6vw,3.25rem)] font-bold leading-none tracking-[-0.035em]">{rs(s.bookedPaise)}</p>
-        <p className="mt-1 text-sm text-ink-2">incl. GST, cancelled left out</p>
-      </div>
-    </section>
-  )
-}
-
-function Stat({ label, value, note, className = '' }: { label: string; value: React.ReactNode; note?: React.ReactNode; className?: string }) {
-  return (
-    <div className={`min-w-0 px-3 py-3 ${className}`}>
-      <p className="label">{label}</p>
-      <p className="mt-1 text-[1.3rem] font-bold leading-tight tabular-nums">{value}</p>
-      {note ? <p className="mt-0.5 text-xs text-ink-3">{note}</p> : null}
-    </div>
-  )
-}
-
-/** Orders, in transit, RTO cost. RTO cost is a cost, not a signed result: no red. */
-/** `noData`: of the not-shipped orders, those the shipments data should cover but doesn't (rows read "No shipment data"). */
-export function OrderStatsRow({ s, noData = 0 }: { s: OrderStats; noData?: number }) {
-  return (
-    <section aria-label="Month at a glance" className="glass grid grid-cols-2 gap-x-2 p-2 md:grid-cols-3 md:divide-x md:divide-line">
-      <Stat label="Orders" value={s.orders} note={s.cancelled > 0 ? `+ ${s.cancelled} cancelled before shipping` : 'None cancelled before shipping'} />
-      <Stat label="In transit" value={s.inTransit} note={[s.notShipped > noData ? `${s.notShipped - noData} not shipped` : null, noData > 0 ? `${noData} no shipment data` : null].filter(Boolean).join(' · ') || '0 not shipped'} />
-      <Stat
-        label="RTO cost" value={<span className="text-ink">{rs(s.rtoChargesPaise)}</span>} className="col-span-2 md:col-span-1"
-        note={s.rto > 0 ? `vFulfill charges, GST incl. Plus ${rs(s.rtoValuePaise)} of orders never paid` : 'No RTOs this month'}
-      />
+    <section aria-label="Month at a glance" className="glass rise grid grid-cols-2 gap-2 p-2 sm:grid-cols-3 sm:gap-2.5 sm:p-2.5 xl:grid-cols-6">
+      <Tile label="Orders" value={s.orders} sub={s.cancelled > 0 ? `${s.cancelled} cancelled` : null} info={how} />
+      <Tile label="Revenue" value={rs(s.bookedPaise)} title="Incl. GST, without cancelled orders" />
+      <Tile label="Delivered" value={s.delivered} sub={s.rtoRate === null ? null : `${pct(1 - s.rtoRate)} of closed`} />
+      <Tile label="Returned" value={s.rto} sub={s.rto > 0 ? `${rs(s.rtoChargesPaise)} in fees` : null} title={s.rto > 0 ? `${rs(s.rtoValuePaise)} of orders never paid` : undefined} />
+      <Tile label="In transit" value={s.inTransit} />
+      <Tile label="Not shipped" value={waiting} sub={noData > 0 ? `${noData} without data` : null} />
     </section>
   )
 }
@@ -101,11 +53,10 @@ export function OrderStatsRow({ s, noData = 0 }: { s: OrderStats; noData?: numbe
 type PillItem = { href: string; label: string; on: boolean }
 
 /** One-tap filter links in a pill. Below 30rem it scrolls sideways, with an edge fade. */
-function PillLinks({ label, items, wrap = false }: { label: string; items: PillItem[]; wrap?: boolean }) {
+function PillLinks({ label, items }: { label: string; items: PillItem[] }) {
   return (
-    <div className="flex min-w-0 max-w-full items-center gap-2">
-      <span className="label">{label}</span>
-      <div role="group" aria-label={label} className={`glass-pill flex min-w-0 max-w-full items-center gap-0.5 overflow-x-auto p-[3px] no-scrollbar ${wrap ? 'max-[30rem]:flex-wrap max-[30rem]:overflow-visible max-[30rem]:rounded-2xl' : 'max-[30rem]:pr-6 max-[30rem]:[mask-image:linear-gradient(to_right,black_82%,transparent)]'}`}>
+    <div className="flex min-w-0 max-w-full">
+      <div role="group" aria-label={label} className="glass-pill flex min-w-0 max-w-full items-center gap-0.5 overflow-x-auto p-[3px] no-scrollbar">
         {items.map((i) => (
           <Link key={i.label} href={i.href} aria-current={i.on ? 'true' : undefined}
             className={`${seg} ${i.on ? 'glass-pill-on font-semibold text-ink' : 'text-ink-2 hover:text-ink'}`}>{i.label}</Link>
@@ -129,15 +80,11 @@ export type OrderFilters = {
 
 /** The orders table (dense variant) with its one-tap filters in the header. */
 export function OrdersPanel({ rows, total, filters, storeName }: { rows: OrderView[]; total: number; filters: OrderFilters; storeName: (id: string) => string }) {
-  const count = filters.clearHref ? `${rows.length} of ${total} listed` : `${total} listed, cancelled included`
   return (
     <section aria-labelledby="orders-h" className="glass rise p-2">
-      <div className="flex flex-wrap items-center justify-between gap-3 px-3 pt-2">
-        <h2 id="orders-h" className="text-lg font-bold">Orders <span className="ml-1 font-medium text-ink-3">{rows.length}</span></h2>
-        <p className="text-sm text-ink-3">{count}</p>
-      </div>
-      <div className="mt-3 flex flex-wrap items-center gap-2 px-3">
-        <PillLinks label="Status" items={filters.status} wrap />
+      <Heading id="orders-h">Orders <span className="ml-1 font-normal text-ink-3">{rows.length}{rows.length !== total && ` of ${total}`}</span></Heading>
+      <div className="mt-1 flex flex-wrap items-center gap-2 px-1 sm:px-3">
+        <PillLinks label="Status" items={filters.status} />
         <PillLinks label="Pay" items={filters.payment} />
         <form action="/orders" className="flex items-center gap-2">
           {Object.entries(filters.hidden).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
@@ -158,7 +105,7 @@ export function OrdersPanel({ rows, total, filters, storeName }: { rows: OrderVi
             <span role="columnheader" className={`${head} [grid-area:placed]`}>Placed</span>
             <span role="columnheader" className={`${head} [grid-area:pay]`}>Payment</span>
             <span role="columnheader" className={`${head} [grid-area:value] text-right`}>Value</span>
-            <span role="columnheader" className={`${head} [grid-area:status]`}>Status</span>
+            <span role="columnheader" className={`${head} pl-5 [grid-area:status]`}>Status</span>
             <span role="columnheader" className={`${head} [grid-area:ship]`}>Ship to</span>
             <span role="columnheader" className={`${head} hidden [grid-area:product] @min-[60rem]:block`}>Product</span>
           </div>
@@ -175,13 +122,13 @@ function OrderRow({ o, store }: { o: OrderView; store: string }) {
   const place = [o.city, o.state].filter(Boolean).join(', ')
   // Not shipped, or only missing from the shipments data: the backend tells them apart (noShipmentData).
   const label = o.noShipmentData ? 'No shipment data' : STATUS_LABEL[o.status]
-  const toneCls = o.noShipmentData ? 'text-warn' : STATUS_TONE[o.status]
+  const toneCls = o.noShipmentData ? 'text-ink-3' : STATUS_TONE[o.status]
   const raw = o.statusRaw && o.statusRaw.toLowerCase() !== label.toLowerCase() ? o.statusRaw : null
   const gateway = o.payment === 'prepaid' && o.gateways.length > 0 ? (gatewayOf(o.gateways) ?? o.gateways.join(', ')) : null
   return (
     <div role="row" className={`${ROW} px-3 py-2.5 text-sm`}>
       <span role="cell" className="min-w-0 [grid-area:name]">
-        <span className="flex items-center gap-2 font-semibold text-ink"><StoreDot id={o.storeId as StoreId} />{o.orderName}<span className="min-w-0 truncate text-xs font-normal text-ink-3 @min-[50rem]:hidden">{store}</span></span>
+        <span className="flex items-center gap-2 font-semibold text-ink">{o.orderName}<span className="min-w-0 truncate text-xs font-normal text-ink-3 @min-[50rem]:hidden">{store}</span></span>
         <span className="hidden text-xs text-ink-3 @min-[50rem]:block">{store}<span className="@min-[60rem]:hidden"> · {o.sku ?? 'No product'}</span></span>
       </span>
       <span role="cell" className="hidden whitespace-nowrap text-ink-2 [grid-area:placed] @min-[50rem]:block">{day(o.date)}</span>
@@ -190,7 +137,7 @@ function OrderRow({ o, store }: { o: OrderView; store: string }) {
         {gateway ? <span className="block text-xs text-ink-3">{gateway}</span> : null}
       </span>
       <span role="cell" className="text-right font-semibold text-ink [grid-area:value]">{rs(o.totalPaise)}</span>
-      <span role="cell" className="hidden min-w-0 [grid-area:status] @min-[50rem]:block">
+      <span role="cell" className="hidden min-w-0 pl-5 [grid-area:status] @min-[50rem]:block">
         <span className={`font-semibold ${toneCls}`}>{label}</span>
         {raw ? <span className="text-ink-3"> ({raw})</span> : null}
         {o.closedOn && o.status !== 'in_transit' ? <span className="block text-xs text-ink-3">{day(o.closedOn)}{o.status === 'rto' ? ` · ${rs(o.rtoChargesPaise)} charged` : ''}</span>
@@ -239,33 +186,25 @@ function Cell({ o }: { o: Outcome }) {
 
 const RATE_ROW = 'grid grid-cols-[minmax(5.5rem,1.4fr)_repeat(3,minmax(3.75rem,1fr))] items-baseline gap-x-2'
 
-/** Delivery rate (delivered ÷ resolved) per group, COD and prepaid apart. Dense rows, one layout at every width. */
-export function RatesTable({ title, note, by, rows }: { title: string; note: string; by: string; rows: RateRow[] }) {
-  const sub = <span className="block text-[0.6875rem] font-normal normal-case tracking-normal text-ink-3">Resolved · vFulfill</span>
+/** Delivery rate (delivered ÷ closed) per group, COD and prepaid apart, with the count under each. */
+export function RatesTable({ title, by, rows }: { title: string; by: string; rows: RateRow[] }) {
+  if (rows.length === 0) return null
   return (
-    <section className="glass rise p-2">
-      <div className="px-3 pt-2">
-        <h2 className="text-lg font-bold">{title}</h2>
-        <p className="mt-1 text-xs text-ink-3">{note}</p>
-      </div>
-      {rows.length === 0 ? (
-        <p className="mt-3 px-3 pb-2 text-ink-2">No resolved orders this month.</p>
-      ) : (
-        <div role="table" aria-label={title} className="mt-3 tabular-nums">
-          <div role="row" className={`${RATE_ROW} px-3 pb-2`}>
-            <span role="columnheader" className="label leading-tight">{by}{sub}</span>
-            {['COD', 'Prepaid', 'All'].map((h) => <span key={h} role="columnheader" className="label text-right leading-tight">{h}</span>)}
-          </div>
-          <div className="divide-y divide-line">
-            {rows.map((r) => (
-              <div role="row" key={r.label} className={`${RATE_ROW} px-3 py-2.5`}>
-                <span role="rowheader" className="min-w-0 text-sm text-ink-2">{r.label}</span>
-                <Cell o={r.cod} /><Cell o={r.prepaid} /><Cell o={r.all} />
-              </div>
-            ))}
-          </div>
+    <Fold title={title}>
+      <div role="table" aria-label={title} className="tabular-nums">
+        <div role="row" className={`${RATE_ROW} px-3 pb-2 text-xs text-ink-3`}>
+          <span role="columnheader">{by}</span>
+          {['COD', 'Prepaid', 'All'].map((h) => <span key={h} role="columnheader" className="text-right">{h}</span>)}
         </div>
-      )}
-    </section>
+        <div className="divide-y divide-line">
+          {rows.map((r) => (
+            <div role="row" key={r.label} className={`${RATE_ROW} px-3 py-2.5`}>
+              <span role="rowheader" className="min-w-0 text-sm text-ink-2">{r.label}</span>
+              <Cell o={r.cod} /><Cell o={r.prepaid} /><Cell o={r.all} />
+            </div>
+          ))}
+        </div>
+      </div>
+    </Fold>
   )
 }

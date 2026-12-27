@@ -42,12 +42,12 @@ export function SyncButton() {
         type="button"
         onClick={run}
         disabled={busy}
-        className="glass-pill px-3 py-[3px] font-medium text-ink-2 transition-colors hover:text-ink disabled:cursor-wait disabled:opacity-60"
+        className="pill-lime h-10 w-full rounded-lg text-sm font-semibold transition-opacity disabled:cursor-wait disabled:opacity-60"
       >
-        {busy ? 'Syncing…' : 'Sync now'}
+        {busy ? 'Syncing…' : 'Sync Meta now'}
       </button>
-      {note && !error && <span className="max-w-64 truncate text-ink-3" title={note}>{note}</span>}
-      {error && <span role="alert" className="max-w-64 truncate text-warn" title={error}>{error}</span>}
+      {note && !error && <span className="text-xs text-ink-3" title={note}>{note}</span>}
+      {error && <span role="alert" className="text-xs text-warn" title={error}>{error}</span>}
     </>
   )
 }

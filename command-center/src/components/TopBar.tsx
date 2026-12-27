@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { AlertTriangle, Database, House, Megaphone, Package, Settings, Tag } from 'lucide-react'
+import { AlertTriangle, House, IndianRupee, Megaphone, Package, RefreshCw, Settings, Tag } from 'lucide-react'
 import { MetaMark, ShopifyMark, VFulfillMark } from './BrandMarks'
 import type { Chrome } from '@/lib/data'
 import { addDays, istNow } from '@/lib/dates'
@@ -7,15 +7,14 @@ import { clampCustom, CUSTOM_MAX_DAYS, HOME_PERIODS, PERIODS } from '@/lib/metri
 import { href, TABS, type Tab, type ViewState } from '@/lib/nav'
 import { vfState } from './bits'
 import { viewKey } from '@/lib/view-key'
+import { Pop } from './Pop'
 import { ViewSwitches } from './ViewSwitches'
 import { SyncButton } from './SyncButton'
 
-const ICON = { home: House, products: Tag, ads: Megaphone, orders: Package, money: Database } as const
-const seg = 'rounded-[0.6rem] px-3.5 max-sm:px-3 py-[5px] text-sm max-sm:text-[0.8125rem] font-medium whitespace-nowrap transition-colors'
-const navSeg = `${seg} flex shrink-0 items-center justify-center max-sm:size-9 max-sm:p-0`
-const freshnessChip = 'glass-pill inline-flex items-center gap-x-1.5 px-2.5 py-[3px]'
-const freshnessAge = 'text-xs sm:text-[0.8125rem]'
-export const pageFrame = 'mx-auto max-w-page px-3 sm:px-4'
+const ICON = { home: House, products: Tag, ads: Megaphone, orders: Package, money: IndianRupee } as const
+const seg = 'rounded-[0.6rem] px-2.5 py-[5px] text-sm font-medium whitespace-nowrap transition-colors'
+/* The phone's tab bar covers the foot of the page: every page ends above it. */
+export const pageFrame = 'mx-auto max-w-page px-3 max-sm:pb-24! sm:px-4'
 
 /** vFulfill data older than this is called out, not just dated. */
 export const VF_STALE_DAYS = 2
@@ -35,35 +34,29 @@ export function TopBar({ tab, view, d }: { tab?: Tab; view: ViewState; d: Chrome
   const shopify = s.shopifyMinutesAgo === null ? 'never synced' : s.shopifyMinutesAgo <= 15 ? 'live' : mins(s.shopifyMinutesAgo)
   const meta = s.metaMinutesAgo === null ? (unconnected.length ? 'not connected' : 'never synced') : mins(s.metaMinutesAgo)
   const vfs = vfState(s, (id) => d.stores.find((x) => x.id === id)?.name ?? id, VF_STALE_DAYS)
-  const vfStale = vfs.stale
-  const vf = vfs.short
+
+  const links = [...TABS.map((t) => ({ ...t, Icon: ICON[t.id], on: t.id === tab, href: href(t.path, view) })),
+    { id: 'settings', label: 'Settings', Icon: Settings, on: tab === undefined, href: href('/settings', view) }]
+  const sources: { name: string; age: string; warn: boolean; Mark: typeof ShopifyMark }[] = [
+    { name: 'Shopify', age: shopify, warn: false, Mark: ShopifyMark },
+    { name: 'Meta', age: unconnected.length ? `${meta} · not connected: ${unconnected.join(', ')}` : meta, warn: unconnected.length > 0, Mark: MetaMark },
+    { name: 'vFulfill', age: vfs.short, warn: vfs.stale, Mark: VFulfillMark },
+  ]
+  const old = sources.find((x) => x.warn)
 
   return (
-    <header className={`${pageFrame} pt-1.5`}>
-      <div className="glass px-5 py-2.5 max-sm:px-3 max-sm:py-2">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 sm:gap-x-5 sm:gap-y-2.5">
-          <Link href={href('/', view)} className="flex items-baseline gap-2 sm:pr-2">
-            <span className="text-[1.65rem] font-extrabold leading-none tracking-[-0.03em]">VXP</span>
-            {/* Below ~1360 px the subtitle would push the period switch onto a second row. */}
-            <span className="hidden text-[0.95rem] font-medium text-ink-2 min-[1360px]:inline">Command Center</span>
-          </Link>
+    <>
+      <header className="sticky top-0 z-30 bg-ground max-sm:border-b max-sm:border-line sm:static">
+        <div className="mx-auto flex max-w-page items-center gap-1.5 px-3 py-2 sm:flex-wrap sm:gap-x-3 sm:px-4 sm:pt-3">
+          <Link href={href('/', view)} className="mr-0.5 shrink-0 text-[1.5rem] font-extrabold leading-none tracking-[-0.03em] sm:mr-2 sm:text-[1.65rem]">VXP</Link>
 
-          {/* Icon-only tabs and Settings fit beside the VXP wordmark at 390 px. */}
-          <nav aria-label="Sections" className="glass-pill flex max-w-full items-center gap-0.5 overflow-x-auto p-[3px] no-scrollbar max-sm:grow max-sm:justify-between">
-            {TABS.map((t) => {
-              const Icon = ICON[t.id]
-              const on = t.id === tab
-              return (
-                <Link key={t.id} href={href(t.path, view)} aria-current={on ? 'page' : undefined}
-                  title={t.label} className={`${navSeg} gap-2 ${on ? 'pill-lime font-semibold' : 'text-ink-2 hover:text-ink'}`}>
-                  <Icon className="size-4" aria-hidden /><span className="sr-only sm:not-sr-only">{t.label}</span>
-                </Link>
-              )
-            })}
-            <Link href={href('/settings', view)} aria-label="Settings" aria-current={tab === undefined ? 'page' : undefined}
-              title="Settings" className={`${navSeg} self-stretch ${tab === undefined ? 'pill-lime' : 'text-ink-2 hover:text-ink'}`}>
-              <Settings className="size-4" aria-hidden />
-            </Link>
+          <nav aria-label="Sections" className="glass-pill hidden items-center gap-0.5 p-[3px] sm:flex">
+            {links.map(({ id, label, Icon, on, href: to }) => (
+              <Link key={id} href={to} aria-current={on ? 'page' : undefined} title={label}
+                className={`${seg} flex shrink-0 items-center gap-2 ${on ? 'pill-lime font-semibold' : 'text-ink-2 hover:text-ink'}`}>
+                <Icon className="size-4" aria-hidden /><span className={id === 'settings' ? 'sr-only' : 'max-[1340px]:sr-only'}>{label}</span>
+              </Link>
+            ))}
           </nav>
 
           {tabPath && <ViewSwitches store={view.store} period={view.period}
@@ -72,50 +65,43 @@ export function TopBar({ tab, view, d }: { tab?: Tab; view: ViewState; d: Chrome
               // A store switch while a custom range shows keeps the range.
               ...(custom ? [[viewKey({ store: st.id, period: 'custom' }), href(tabPath, { ...view, store: st.id })]] : []),
             ]))}
-            stores={{
-              label: 'Store', items: stores.map((st) => ({ id: st.id, label: st.name })),
-              className: 'glass-pill flex max-w-full items-center gap-0.5 overflow-x-auto p-[3px] no-scrollbar max-sm:pr-4 max-sm:[mask-image:linear-gradient(to_right,var(--color-ink)_calc(100%_-_12px),transparent)]',
-              itemClass: `${seg} flex items-center gap-2 max-sm:min-h-8`,
-            }}
-            periods={tab === 'home' || tab === 'ads' || tab === 'products' ? {
-              label: 'Period', items: periodList.map((p) => ({ id: p.id, label: p.label })),
-              // Home's seven choices overflow a phone: fade the edge as the store switch does, so the rest reads as scrollable.
-              // Home's seven do not fit beside the switcher: they open the second row, ahead of the freshness chips.
-              className: `glass-pill flex max-w-full items-center gap-0.5 overflow-x-auto p-[3px] no-scrollbar${tab === 'home' ? ' max-sm:pr-4 max-sm:[mask-image:linear-gradient(to_right,var(--color-ink)_calc(100%_-_12px),transparent)]' : ' lg:ml-auto'}`,
-              itemClass: `${seg} flex items-center max-sm:min-h-8`,
-            } : null}
+            stores={{ label: 'Store', items: stores.map((st) => ({ id: st.id, label: st.name })), itemClass: `${seg} flex items-center` }}
+            periods={tab === 'home' || tab === 'ads' || tab === 'products' ? { label: 'Period', items: periodList.map((p) => ({ id: p.id, label: p.label })), itemClass: `${seg} flex items-center` } : null}
             custom={tab === 'home' ? { range: custom, min: addDays(today, -(CUSTOM_MAX_DAYS - 1)), max: today } : undefined} />}
 
-          {/* Freshness and the controls wrap with the rest: one row fewer wherever the switches leave room. */}
-          <div className="flex flex-wrap items-center gap-2 whitespace-nowrap text-[0.8125rem]">
-            <span className={freshnessChip} title="Shopify orders arrive by webhook">
-              <ShopifyMark className="size-3.5" />
-              <span className="sr-only">Shopify</span><span className={`${freshnessAge} ${shopify === 'live' ? 'text-good' : 'text-ink-2'}`}>{shopify}</span>
-            </span>
-            <span className={freshnessChip} title={unconnected.length ? `Not connected: ${unconnected.join(', ')}` : 'Meta syncs daily and on Sync now'}>
-              <MetaMark className="size-3.5" />
-              <span className="sr-only">Meta</span><span className={`${freshnessAge} text-ink-2`}>{meta}</span>
-            </span>
-            <span className={`${freshnessChip} ${vfStale ? 'text-warn max-sm:order-first' : ''}`} title={`vFulfill arrives by CSV import: the shipments data ${vfs.phrase}`}>
-              <VFulfillMark className="size-3.5" />
-              <span className="sr-only">vFulfill</span>
-              {vfStale && <AlertTriangle className="size-3.5" aria-hidden />}
-              <span className={`${freshnessAge} ${vfStale ? '' : 'text-ink-2'}`}>{vf}</span>
-              {vfStale && <span className="sr-only">(stale)</span>}
-            </span>
-          </div>
-
-          <div className="ml-auto flex items-center gap-2 whitespace-nowrap text-[0.8125rem]">
+          <div className="ml-auto flex shrink-0 items-center gap-2">
             {d.source === 'mock' && (
-              <span className="rounded-md px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-warn ring-1 ring-warn/40"
+              <span className="rounded-md px-2 py-0.5 text-[11px] font-semibold text-warn ring-1 ring-warn/40"
                 title={`Fake numbers, frozen at ${d.now.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}`}>
-                Mock data
+                Mock<span className="max-sm:sr-only"> data</span>
               </span>
             )}
-            {d.source === 'supabase' && <SyncButton />}
+            {/* One control for data freshness: quiet when all is current, amber and named when a source is behind. */}
+            <Pop name={old ? `Data sources: ${old.name} ${old.age}` : 'Data sources'} width={272}
+              className={`glass-pill flex h-10 items-center gap-2 px-3 text-sm font-medium max-sm:w-10 max-sm:justify-center max-sm:px-0 sm:h-9 ${old ? 'text-warn' : 'text-ink-2 hover:text-ink'}`}
+              button={old
+                ? <><AlertTriangle className="size-4" aria-hidden /><span className="whitespace-nowrap max-[1700px]:sr-only">{old.name} {old.age.split(' · ')[0]}</span></>
+                : <RefreshCw className="size-4" aria-hidden />}>
+              <ul className="space-y-2.5">
+                {sources.map(({ name, age, warn, Mark }) => (
+                  <li key={name} className="flex items-center gap-2.5"><Mark className="size-4 shrink-0" /><span className="font-medium text-ink">{name}</span><span className={`ml-auto text-right ${warn ? 'text-warn' : age === 'live' ? 'text-good' : ''}`}>{age}</span></li>
+                ))}
+              </ul>
+              {d.source === 'supabase' && <div className="mt-4 flex flex-col gap-2"><SyncButton /></div>}
+              {vfs.stale && <Link href={`${href('/settings', view)}#vf-h`} className="mt-2 flex h-10 items-center justify-center rounded-lg text-sm font-medium text-ink-2 hover:text-ink">Import vFulfill files</Link>}
+            </Pop>
           </div>
         </div>
-      </div>
-    </header>
+      </header>
+
+      {/* Phones: the tabs sit under the thumb, named, always in reach. */}
+      <nav aria-label="Tabs" className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-6 border-t border-line bg-panel pb-[env(safe-area-inset-bottom)] sm:hidden">
+        {links.map(({ id, label, Icon, on, href: to }) => (
+          <Link key={id} href={to} aria-current={on ? 'page' : undefined} className={`flex h-15 flex-col items-center justify-center gap-1 text-[0.6875rem] font-medium ${on ? 'text-lime' : 'text-ink-3'}`}>
+            <Icon className="size-5" aria-hidden />{label}
+          </Link>
+        ))}
+      </nav>
+    </>
   )
 }

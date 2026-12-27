@@ -1,11 +1,10 @@
-import { ArrowDown } from 'lucide-react'
 import { Suspense } from 'react'
 import { vfState } from '@/components/bits'
 import { CashCard } from '@/components/CashCard'
 import { CapitalCard, ForecastCard, GstCard } from '@/components/MoneyParts'
 import { PnlTable } from '@/components/PnlTable'
 import { Skeleton } from '@/components/Skeleton'
-import { TopBar } from '@/components/TopBar'
+import { pageFrame, TopBar } from '@/components/TopBar'
 import { getData } from '@/lib/data'
 import { istNow } from '@/lib/dates'
 import { createMetrics } from '@/lib/metrics'
@@ -60,37 +59,21 @@ async function Money({ searchParams }: { searchParams: PageProps<'/money'>['sear
   const storeName = store ? (d.stores.find((s) => s.id === store)?.name ?? store) : 'All VXP'
   const vf = vfState(d.sync, (id) => d.stores.find((s) => s.id === id)?.name ?? id, 3)
   const storeFirst = store ? d.stores.find((s) => s.id === store)?.liveSince.slice(0, 7) || undefined : undefined
-  const hasCapital = d.source === 'supabase' && capital !== null
   const forecast = pnl && baselines ? computeForecast(pnl, baselines, store, currentMonth, storeFirst) : null
 
   return (
     <>
       <TopBar tab="money" view={view} d={d} />
-      <main className="mx-auto max-w-page space-y-3 px-3 pb-6 pt-3 sm:px-4">
+      <main className={`${pageFrame} space-y-2 pb-6 pt-2 sm:space-y-3 sm:pt-3`}>
         <h1 className="sr-only">Money</h1>
-        {forecast ? (
-          <a href="#forecast" className="inline-flex min-h-9 items-center gap-1 text-sm font-semibold text-ink-2 hover:text-ink sm:hidden">Forecast <ArrowDown className="size-3.5" aria-hidden /></a>
-        ) : null}
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 lg:grid-rows-[auto_1fr]">
-          <div className="min-w-0 lg:col-start-1 lg:row-start-1">
-            <CashCard c={m.cash()} store={store ? { id: store, name: storeName } : undefined} vf={vf} />
-          </div>
-          <div className={`min-w-0 lg:col-start-2 lg:row-start-1 ${hasCapital ? 'lg:row-span-2' : ''}`}>
-            <GstCard g={gst} today={today} vf={vf} />
-          </div>
-          {hasCapital ? <div className="min-w-0 lg:col-start-1 lg:row-start-2"><CapitalCard c={capital} /></div> : null}
-          <div className="min-w-0 lg:col-span-2">
-            {pnl ? (
-              <PnlTable pnl={pnl} store={store} storeName={storeName} currentMonth={currentMonth} />
-            ) : (
-              <section className="glass px-5 py-4">
-                <h2 className="text-lg font-bold">Monthly P&amp;L</h2>
-                <p className="mt-2 text-ink-2">{pnlError ?? 'The P&L reads real data only: set DATA_SOURCE=supabase.'}</p>
-              </section>
-            )}
-          </div>
-          {forecast ? <div className="min-w-0 lg:col-span-2"><ForecastCard f={forecast} scope={storeName} /></div> : null}
+        {pnl ? <PnlTable pnl={pnl} store={store} currentMonth={currentMonth} />
+          : <p className="glass px-5 py-4 text-ink-2">{pnlError ?? 'The P&L reads real data only.'}</p>}
+        <div className="grid items-start gap-2 sm:gap-3 md:grid-cols-2 xl:grid-cols-3">
+          <CashCard c={m.cash()} store={store ? { id: store, name: storeName } : undefined} vf={vf} />
+          <GstCard g={gst} today={today} vf={vf} />
+          <CapitalCard c={capital} />
         </div>
+        {forecast && <ForecastCard f={forecast} scope={storeName} />}
       </main>
     </>
   )

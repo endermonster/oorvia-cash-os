@@ -1,4 +1,4 @@
-import type { Metadata } from 'next'
+import type { Metadata, Viewport } from 'next'
 import { Inter } from 'next/font/google'
 import './globals.css'
 
@@ -9,6 +9,9 @@ export const metadata: Metadata = {
   title: 'VXP Command Center',
   description: 'Private profit cockpit for Oorvia, Kaiven and Selnova',
 }
+
+// `cover`: the phone tab bar pads itself clear of the home indicator (TopBar.tsx).
+export const viewport: Viewport = { viewportFit: 'cover', themeColor: '#08090a' }
 
 export default function RootLayout({ children }: LayoutProps<'/'>) {
   return (

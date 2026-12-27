@@ -190,6 +190,28 @@ export type StoreStats = Totals & {
 /** Where one average order's money goes, ₹ per order placed; the five parts add up to `order`. */
 export type OrderSplit = { order: number; notDelivered: number; gst: number; goods: number; fees: number; left: number }
 
+/**
+ * A period's P&L as the profit estimate sees it, ₹. Reads top to bottom: `revenue` − `notDelivered` − `gst` = `netSales`,
+ * − `goods` = `grossProfit`, − `fees` − `ads` − `fixed` = `net`. Margins are shares of `netSales`, null without any.
+ */
+export type PnlEstimate = {
+  revenue: number
+  /** Expected returns, plus `unshipped`. */
+  notDelivered: number
+  /** Inside `notDelivered`: test orders and COD orders placed out of stock, which never ship. */
+  unshipped: number
+  gst: number; netSales: number
+  goods: number; grossProfit: number
+  fees: number; ads: number; fixed: number
+  /** goods + fees + ads + fixed. */
+  expenses: number
+  net: number
+  grossMargin: number | null; netMargin: number | null
+}
+
+/** One column of Home's chart. `profit` is after fixed costs when every store is counted, so the columns add up to the net profit. */
+export type TrendPoint = { key: string; label: string; profit: number; revenue: number; spend: number; orders: number }
+
 /** One product (store, SKU) in a period, judged as its store is. */
 export type ProductStats = {
   product: Product
@@ -624,6 +646,67 @@ export function createMetrics(d: Data) {
     }
   }
 
+  /** The share of a group of orders expected to arrive, at the delivery rates profitBeforeAds uses. */
+  function arrivalRate(r: OrderRow): number {
+    // No known payment at all: the same worse-of-the-two profitBeforeAds takes.
+    const worse = () => (profitBeforeAds({ ...r, payment: 'cod' }) <= profitBeforeAds({ ...r, payment: 'prepaid' }) ? 1 : 0)
+    const cod = r.payment === 'unknown' ? codShare(r.storeId, r.sku).value ?? worse() : r.payment === 'cod' ? 1 : 0
+    return cod * deliveryRate(r.storeId, r.sku, 'cod').value + (1 - cod) * deliveryRate(r.storeId, r.sku, 'prepaid').value
+  }
+
+  /** contributionOf, opened up line by line: `net` is that contribution less `fixed`, to the rupee. */
+  function estimateOf(slice: Slice, fixed: number): PnlEstimate {
+    const { gstRate } = SHEET_ASSUMPTIONS
+    let revenue = 0, notDelivered = 0, unshipped = 0, gst = 0, goods = 0, fees = cancelledFees(slice)
+    for (const r of slice.orders) {
+      revenue += r.revenue
+      if (standingOf(r) !== 'ships') {
+        notDelivered += r.revenue; unshipped += r.revenue
+        fees += orderFees(r.storeId, r.payment, r.revenue)
+        continue
+      }
+      const rate = arrivalRate(r)
+      const arrives = r.revenue * rate, tax = (arrives * gstRate) / (1 + gstRate), cost = r.cogs * rate
+      notDelivered += r.revenue - arrives
+      gst += tax
+      goods += cost
+      fees += arrives - tax - cost - profitBeforeAds(r)
+    }
+    const ads = slice.spend.reduce((s, c) => s + c.spend, 0)
+    const netSales = revenue - notDelivered - gst
+    const grossProfit = netSales - goods
+    const expenses = goods + fees + ads + fixed
+    const net = netSales - expenses
+    // Under a rupee of sales is rounding, not a base for a margin.
+    const share = (v: number) => (netSales >= 1 ? v / netSales : null)
+    return { revenue, notDelivered, unshipped, gst, netSales, goods, grossProfit, fees, ads, fixed, expenses, net, grossMargin: share(grossProfit), netMargin: share(net) }
+  }
+
+  /** The period's P&L estimate, the one before it, and each store's own. Fixed costs belong to VXP, so only every store together carries them. */
+  function pnlEstimate(p: Period, storeIds: StoreId[] = d.stores.map((s) => s.id)) {
+    const vxp = storeIds.length === d.stores.length
+    return {
+      now: estimateOf(sliceIn(storeIds, p.from, p.to), vxp ? fixedCostsIn(p.from, p.to, TODAY) : 0),
+      prev: estimateOf(prevSlice(storeIds, p), vxp ? fixedCostsIn(p.prevFrom, p.prevTo, p.id === 'today' ? p.prevTo : null) : 0),
+      byStore: storeIds.map((id) => ({ store: storeById(id), pnl: estimateOf(sliceIn([id], p.from, p.to), 0) })),
+    }
+  }
+
+  /** Every hour (Today) or day of the period, quiet ones included. */
+  function trend(storeIds: StoreId[], p: Period): TrendPoint[] {
+    const vxp = storeIds.length === d.stores.length
+    const points = series(storeIds, p)
+    if (p.id !== 'today') {
+      return points.map((x) => ({ key: x.key, label: x.label, revenue: x.revenue, spend: x.spend, orders: x.orders, profit: x.profit - (vxp ? fixedCostsIn(x.key, x.key, TODAY) : 0) }))
+    }
+    const byHour = new Map(points.map((x) => [Number(x.key), x]))
+    const perHour = vxp ? ((d.fixedCostsRunRate ?? 0) * 12) / 365 / 24 : 0
+    return Array.from({ length: Math.max(d.nowHour, ...byHour.keys()) + 1 }, (_, h) => {
+      const x = byHour.get(h)
+      return { key: String(h), label: hourLabel(h), revenue: x?.revenue ?? 0, spend: x?.spend ?? 0, orders: x?.orders ?? 0, profit: (x?.profit ?? 0) - perHour * elapsed(h) }
+    })
+  }
+
   /** The profit estimate, opened up: the same delivery rates and costs profitBeforeAds uses, as shares of an average order. Fees on cancelled orders are spread over the ones that stand. */
   function splitOf(slice: Slice): OrderSplit | null {
     const { orders } = slice
@@ -632,10 +715,7 @@ export function createMetrics(d: Data) {
     const { gstRate } = SHEET_ASSUMPTIONS
     let revenue = 0, arrives = 0, goods = 0, left = -cancelledFees(slice)
     for (const r of orders) {
-      // No known payment at all: the same worse-of-the-two profitBeforeAds takes.
-      const worse = () => (profitBeforeAds({ ...r, payment: 'cod' }) <= profitBeforeAds({ ...r, payment: 'prepaid' }) ? 1 : 0)
-      const cod = r.payment === 'unknown' ? codShare(r.storeId, r.sku).value ?? worse() : r.payment === 'cod' ? 1 : 0
-      const rate = cod * deliveryRate(r.storeId, r.sku, 'cod').value + (1 - cod) * deliveryRate(r.storeId, r.sku, 'prepaid').value
+      const rate = arrivalRate(r)
       revenue += r.revenue
       arrives += r.revenue * rate
       goods += r.cogs * rate
@@ -816,7 +896,12 @@ export function createMetrics(d: Data) {
   }
 
   /** "Needs your call": facts only, at most three, worst first. Empty is a valid answer. */
-  function calls(p: Period, storeIds: StoreId[] = d.stores.map((s) => s.id)): Call[] {
+  const calls = (p: Period, storeIds?: StoreId[]): Call[] => allCalls(p, storeIds).slice(0, 3)
+
+  /** What is broken outside his own choices: ads Meta stopped, and ad accounts running out of money. */
+  const alerts = (p: Period, storeIds?: StoreId[]): Call[] => allCalls(p, storeIds).filter((c) => /-(ads-stopped|funds-\w+)$/.test(c.id))
+
+  function allCalls(p: Period, storeIds: StoreId[] = d.stores.map((s) => s.id)): Call[] {
     const out: Call[] = []
     const yesterday = addDays(TODAY, -1)
     for (const id of storeIds) {
@@ -911,7 +996,7 @@ export function createMetrics(d: Data) {
     }
     // Out of funds leads: Meta has stopped delivery now, which outranks what past spend returned.
     const rank = (c: Call) => (c.id.endsWith('-funds-out') ? -1 : { bad: 0, warn: 1, good: 2 }[c.tone])
-    return out.sort((a, b) => rank(a) - rank(b)).slice(0, 3)
+    return out.sort((a, b) => rank(a) - rank(b))
   }
 
   /**
@@ -932,12 +1017,6 @@ export function createMetrics(d: Data) {
   function gst() {
     if (!d.gst) return null
     return { ...d.gst, owed: d.gst.cash }
-  }
-
-  /** Monthly P&L net and owner share, as shown on Money. */
-  function ownerShare() {
-    const month = d.ownerShareMonth
-    return month === null || month.share === null ? null : { net: month.net, share: month.share }
   }
 
   const sync = () => d.sync
@@ -991,7 +1070,7 @@ export function createMetrics(d: Data) {
 
   return {
     yesterdayHoursComplete, resolvePeriod, deliveryRate, deliveryTable, codShare, skuEconomics, storeEconomics, profitBeforeAds, borrowedRates, rateSources, storeStats, productStats, unmatchedCampaigns, portfolio,
-    series, calls, adsStopped, cash, gst, ownerShare, sync, campaigns, recentOrders, resolvedCounts, minutesAgo, relevantProducts,
+    series, trend, pnlEstimate, calls, alerts, adsStopped, cash, gst, sync, campaigns, recentOrders, resolvedCounts, minutesAgo, relevantProducts,
     products: d.products, stores: d.stores, storeById, productOf,
     /** True when the store has never had a successful Meta sync, so "no ads" would really mean "no data". */
     metaNotConnected: (id: StoreId) => d.sync.metaNotConnected.includes(id),

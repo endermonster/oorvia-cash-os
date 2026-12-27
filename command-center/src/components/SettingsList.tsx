@@ -86,12 +86,12 @@ export function SettingsList(d: SettingsData) {
   const rows: { id: RowId; title: string; icon: React.ElementType; status: React.ReactNode; button?: string; editor: () => React.ReactNode }[] = [
     {
       id: 'gst', title: 'GST return', icon: ReceiptIndianRupee,
-      status: t && f.through ? `${monthText(t.month, today)} ${t.late ? 'was due' : 'is due'} ${dayText(t.due, today).replace(' ', '\u00a0')}` : t ? 'Nothing marked filed yet' : `Filed through ${monthText(f.through!, today)}. ${money(d.seeds.find((s) => s.month === f.through)?.balancePaise ?? 0)} credit left.`,
+      status: t && f.through ? `${monthText(t.month, today)} ${t.late ? 'was due' : 'is due'} ${dayText(t.due, today).replace(' ', '\u00a0')}` : t ? 'None filed' : `Filed through ${monthText(f.through!, today)} · ${money(d.seeds.find((s) => s.month === f.through)?.balancePaise ?? 0)} credit`,
       button: t ? (f.through ? `Mark ${monthText(t.month, today)} filed` : 'Mark a month filed') : 'Change',
       editor: () => <GstEditor filing={f} expectedPaise={d.expectedPaise} seeds={d.seeds} today={today} onSaved={saved('gst')} onCancel={() => close('gst')} />,
     },
     {
-      id: 'bank', title: 'Bank balance', icon: Landmark, status: b ? num(money(b.amountPaise), `entered ${b.enteredOn > today ? dayText(b.enteredOn, today) : agoText(b.enteredOn, today)}`) : 'Not entered yet', button: 'Update',
+      id: 'bank', title: 'Bank balance', icon: Landmark, status: b ? num(money(b.amountPaise), `entered ${b.enteredOn > today ? dayText(b.enteredOn, today) : agoText(b.enteredOn, today)}`) : 'Not entered', button: 'Update',
       editor: () => <BankEditor recent={d.bank} cashRest={d.cashRest} today={today} onSaved={saved('bank')} onCancel={() => close('bank')} />,
     },
     {
@@ -99,7 +99,7 @@ export function SettingsList(d: SettingsData) {
       editor: () => <VfEditor skipped={d.vf.skipped} onSaved={saved('vf')} onCancel={() => close('vf')} />,
     },
     {
-      id: 'costs', title: 'Fixed costs', icon: Repeat, status: d.costs.length ? num(whole(d.runRate), 'a month, before GST') : 'Nothing added',
+      id: 'costs', title: 'Fixed costs', icon: Repeat, status: d.costs.length ? num(whole(d.runRate), 'a month') : 'Nothing added',
       editor: () => <CostsEditor costs={d.costs} runRate={d.runRate} stores={d.stores} today={today} onSaved={saved('costs', true)} />,
     },
     {
@@ -120,7 +120,7 @@ export function SettingsList(d: SettingsData) {
       <>
         <Icon aria-hidden strokeWidth={1.75} className="size-4.5 text-ink-3 max-sm:hidden" />
         <span className="font-semibold max-sm:col-start-1">{r.title}</span>
-        <span className={`min-w-0 max-sm:col-start-1 ${late ? 'text-ink' : r.button ? 'text-ink-2' : ''}`}>{r.status}</span>
+        <span className={`min-w-0 max-sm:col-start-1 ${late ? 'text-warn' : r.button ? 'text-ink-2' : ''}`}>{r.status}</span>
       </>
     )
     const end = 'max-sm:col-start-2 max-sm:row-span-2 max-sm:row-start-1'
@@ -149,8 +149,8 @@ export function SettingsList(d: SettingsData) {
       // Escape closes the open row, but not from inside a date field, where it closes the calendar.
       if (e.key === 'Escape' && open && !(e.target instanceof HTMLInputElement && /date|month/.test(e.target.type))) close(open)
     }}>
-      <section aria-labelledby="keep-h" className="mt-10 sm:mt-12"><h2 id="keep-h" className="pb-3 text-base font-semibold">You keep these current</h2><ul>{rows.slice(0, 3).map(row)}</ul></section>
-      <section aria-labelledby="once-h" className="mt-10 sm:mt-12"><h2 id="once-h" className="pb-3 text-base font-semibold">Set once, rarely change</h2><ul>{rows.slice(3).map(row)}</ul></section>
+      <section aria-labelledby="keep-h" className="mt-6"><h2 id="keep-h" className="pb-3 text-sm font-medium text-ink-3">Regular</h2><ul>{rows.slice(0, 3).map(row)}</ul></section>
+      <section aria-labelledby="once-h" className="mt-8 xl:mt-6"><h2 id="once-h" className="pb-3 text-sm font-medium text-ink-3">Occasional</h2><ul>{rows.slice(3).map(row)}</ul></section>
     </div>
   )
 }

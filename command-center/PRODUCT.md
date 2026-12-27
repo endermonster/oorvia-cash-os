@@ -14,7 +14,7 @@ Delegated (2026-11-18): Next.js App Router + TypeScript + Tailwind CSS 4, deploy
 
 One person: Vedaant, who runs VXP Ventures (sole proprietor, Pune) with one partner, Gaurang, 50/50. VXP runs three Shopify D2C stores for the Indian market: **Oorvia** (oorvia.com), **Kaiven** (kaiven.in, live 2026-11-10) and **Selnova** (selnova.in, live 2026-11-13). Private and single-user; never shared.
 
-Vedaant opens it to decide whether to scale, hold or kill ad spend per store, and whether there is cash to keep spending.
+Vedaant opens it to read his numbers. He makes the decisions from what he knows; the dashboard never tells him what to do (2026-12-27).
 
 ## Product Purpose
 
@@ -41,7 +41,7 @@ Breakeven ROAS is computed per store from real costs, never typed in.
 
 ## Operating Context
 
-- Laptop first: the main session is on a laptop. The phone must still work for quick checks of the top numbers and the order stream.
+- Laptop and phone both matter (2026-12-27): net profit and the key metrics fit the first phone screen.
 - Checked several times a day during ad-testing periods, mostly for Meta, then Shopify.
 - vFulfill data arrives by CSV import, not live; staleness must be visible.
 - Separate from the user's personal finance app ("Money"), and must never be visually confused with it. Only one number flows across: Vedaant's 50% profit share. Command Center's own "Money" tab keeps that name (confirmed 2026-11-20); the separation rule covers visual identity, not tab names.
@@ -51,7 +51,7 @@ Breakeven ROAS is computed per store from real costs, never typed in.
 ## Capabilities and Constraints
 
 - INR with Indian digit grouping (₹1,75,491). Large figures may abbreviate (₹1.75L) with the exact value on hover.
-- Every number shows its source and period (e.g. `SPEND · 7D · META`), and on hover its formula.
+- A label is one or two words. The period is in the picker, the source and formula in the hover title or behind an info icon (2026-12-27).
 - Gain/loss and over/under carry a sign, label or icon, never colour alone.
 - A number whose inputs are stale or assumed says so (e.g. "assumed from Oorvia" for a new store's delivery rate).
 - Kaiven and Selnova have days of history; Oorvia has data from March 2026 onward.
@@ -75,8 +75,11 @@ Breakeven ROAS is computed per store from real costs, never typed in.
 
 ## Product Principles
 
-1. Decide, don't display: every top-level number maps to scale, hold, kill or protect cash.
-2. Booked vs realised, always labelled.
-3. Source on every number. Trust beats density.
-4. One screen for three stores; switching stores never means switching apps.
-5. Staleness is shown, never hidden.
+Written from the user's feedback on 2026-12-27, not in his words; they replace "Decide, don't display" and "Source on every number".
+
+1. Numbers, not advice: no verdict sentences, no Scale / Hold / Cut calls, no "needs your call".
+2. Label, number, at most one small line. Anything sentence-shaped sits behind an info icon or a fold, or is left out.
+3. Home leads with net profit, then revenue, ad spend, ROAS, net margin, gross margin and expenses, then where the money goes. Cumulative revenue against spend is not a metric he uses.
+4. One screen for three stores; one store is the same page, scoped.
+5. An alert only for what is broken: ads Meta stopped, ad funds low, a missing cost, old data. One line each.
+6. The figure stays honest: the profit is an estimate and its info icon says what it rests on.

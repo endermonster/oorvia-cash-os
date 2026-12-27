@@ -40,8 +40,6 @@ export type Data = {
   cash: CashPosition | null
   /** Null unless loaded (Home only: src/lib/home-load.ts). */
   gst: GstPosition | null
-  /** This month's VXP net profit and the owner's share, ₹, from the monthly P&L (as Money shows it). Null unless loaded (Home only); `share` null when stores' shares differ. */
-  ownerShareMonth: { month: string; net: number; share: number | null } | null
   /** ₹ per month, ex-GST: recurring fixed costs running today, every store and shared (pnl.monthlyRunRate). Drives VXP's breakeven only. Null when none are on record. */
   fixedCostsRunRate: number | null
   sync: SyncStatus

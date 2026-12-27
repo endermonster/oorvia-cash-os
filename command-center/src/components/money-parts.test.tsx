@@ -76,22 +76,16 @@ describe('CapitalCard', () => {
   const today = '2026-11-20'
   const render = (rows: CapitalRow[]) => renderToStaticMarkup(<CapitalCard c={capitalSummary(rows, today)} />).replace(/<!-- -->/g, '')
 
-  it('is labelled All VXP', () => {
-    expect(render([loan({})])).toContain('All VXP')
-  })
-
   it('overdue loan: red line with the day count', () => {
     const html = render([loan({ dueOn: '2026-11-10' })])
     expect(html).toMatch(/text-bad[^>]*>.*10 days overdue/)
-    expect(html).toContain('Was due 10 Nov')
-    expect(html).not.toContain('Repaid in full')
+    expect(html).not.toContain('Repaid')
   })
 
-  it('fully repaid loan: "Repaid in full", not overdue', () => {
+  it('fully repaid loan: "Repaid", not overdue', () => {
     const html = render([loan({ dueOn: '2026-11-10', repaidPaise: 1_000_000 })])
-    expect(html).toContain('Repaid in full')
+    expect(html).toContain('Repaid')
     expect(html).not.toContain('overdue')
-    expect(html).toContain('owed on 0 loans')
   })
 
   it('partner capital rows render with entries and returned amounts', () => {
@@ -102,10 +96,8 @@ describe('CapitalCard', () => {
     ])
     expect(html).toContain('Partner capital')
     expect(html).toContain('Asha')
-    expect(html).toContain('2 entries')
     expect(html).toContain('returned')
     expect(html).toContain('Ravi')
-    expect(html).toContain('1 entry')
   })
 })
 
@@ -122,7 +114,7 @@ describe('ForecastCard', () => {
     expect(html).not.toContain('To clear it in')
     expect(html).not.toContain('needed a month')
     const d = html.match(/<details(?![^>]*\sopen)[^>]*>[\s\S]*<\/details>/)?.[0] ?? ''
-    expect(d).toContain('Monthly breakdown · 2 months')
+    expect(d).toContain('Month by month')
     expect(d).toContain('<table')
     expect(html.indexOf('<table')).toBe(html.indexOf('<table', html.indexOf('<details')))
   })

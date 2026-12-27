@@ -1,9 +1,10 @@
+import { AlertTriangle } from 'lucide-react'
 import Link from 'next/link'
 import { Suspense } from 'react'
-import { AdsStatsRow, AdsVerdict, CampaignsTable, DailyTable, StoreAdsTable } from '@/components/AdsParts'
+import { AdsTiles, CampaignsTable, DailyTable, StoreAdsTable } from '@/components/AdsParts'
 import { rateSourceNote } from '@/components/bits'
 import { Skeleton } from '@/components/Skeleton'
-import { TopBar } from '@/components/TopBar'
+import { pageFrame, TopBar } from '@/components/TopBar'
 import { campaignStats, dailyAds, monthDays, sortCampaigns, SORTS, spendWeightedBreakeven, storeAds, type SortKey, type StoreAds } from '@/lib/ads'
 import type { loadAds } from '@/lib/ads-load'
 import { cachedAds } from '@/lib/cached'
@@ -97,9 +98,6 @@ async function Ads({ searchParams }: { searchParams: PageProps<'/ads'>['searchPa
   const single = view.store !== 'all'
   const notConnected = storeIds.filter((id) => m.metaNotConnected(id)).map(storeName)
   const be = single ? stores[0]?.be ?? null : null
-  // Stores losing money this period, from the same profit estimate Home uses; a past month has no such estimate.
-  const losing: StoreId[] = pastMonth ? [] : m.portfolio(period, storeIds).stores.filter((s) => s.contributionIfShipped < 0).map((s) => s.store.id)
-  const short = view.period === 'month' ? shortMonth(shown) : period.short
   // A past month's breakevens rest on that month's products, which today's rate sources don't describe.
   const rates = pastMonth ? null : rateSourceNote(m.rateSources(storeIds, period))
   const months = (
@@ -113,28 +111,27 @@ async function Ads({ searchParams }: { searchParams: PageProps<'/ads'>['searchPa
   return (
     <>
       <TopBar tab="ads" view={{ ...view, keep: { path: '/ads', params: keep } }} d={d} />
-      <main className="mx-auto max-w-page space-y-3 px-3 pb-6 pt-3 sm:px-4">
+      <main className={`${pageFrame} space-y-2 pb-6 pt-2 sm:space-y-3 sm:pt-3`}>
+        <h1 className="sr-only">Ads, {rangeLabel}</h1>
+        <div className="flex items-center justify-between gap-3">
+          <p className="px-1 text-sm text-ink-3">{rangeLabel}</p>
+          {months}
+        </div>
         {d.source !== 'supabase' || error || !data ? (
-          <section className="glass px-5 py-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h1 className="label">Ads · {rangeLabel} · {single ? storeName(view.store) : 'All VXP'}</h1>
-              {months}
-            </div>
-            <p className="mt-3 text-ink-2">{d.source !== 'supabase' ? 'Ads reads real data only: set DATA_SOURCE=supabase.' : error}</p>
-          </section>
+          <p className="glass px-5 py-4 text-ink-2">{d.source !== 'supabase' ? 'Ads reads real data only.' : error}</p>
         ) : (
           <>
-            <AdsVerdict t={total} be={be} single={single} rows={camps} range={rangeLabel} period={short} scope={single ? storeName(view.store) : 'All VXP'} months={months} notConnected={notConnected} allDisconnected={notConnected.length === storeIds.length} />
-            <AdsStatsRow t={total} be={be} single={single} period={short} />
-            {!single && <StoreAdsTable rows={stores} storeName={storeName} period={short} losing={losing} />}
-            <CampaignsTable rows={camps} sort={sort} sortHref={(k) => link({ sort: k })} storeName={storeName} showStore={!single} period={short} />
-            <DailyTable rows={days} range={rangeLabel} period={short} />
-            <footer aria-label="How these are counted" className="max-w-[80ch] px-1 text-xs text-ink-3">
-              Spend from Meta, orders from Shopify. A campaign&apos;s orders and ROAS count only orders carrying its campaign ID,
-              so they read low by the untracked share; the store ROAS counts every order. Breakeven uses today&apos;s costs and
-              delivery rates, on Meta&apos;s scale (incl. GST){pastMonth ? <>; a store&apos;s is weighted over {monthLabel(pastMonth)}&apos;s products by their ad spend</> : null}.
-              {rates && <> {rates}.</>}
-            </footer>
+            {notConnected.length > 0 && <p className="flex items-center gap-2 text-sm font-medium text-warn"><AlertTriangle className="size-4" aria-hidden />Meta not connected: {notConnected.join(', ')}</p>}
+            <AdsTiles t={total} be={be} how={(
+              <ul className="space-y-2">
+                <li>Here and per store, ROAS counts every Shopify order. Per campaign it counts only orders carrying its campaign ID, so it reads low.</li>
+                <li>Breakeven uses today&apos;s costs{pastMonth ? ' and that month’s products' : ''}.</li>
+                {rates && <li>{rates}</li>}
+              </ul>
+            )} />
+            <CampaignsTable rows={camps} sort={sort} sortHref={(k) => link({ sort: k })} storeName={storeName} showStore={!single} />
+            {!single && <StoreAdsTable rows={stores} storeName={storeName} />}
+            <DailyTable rows={days} />
           </>
         )}
       </main>

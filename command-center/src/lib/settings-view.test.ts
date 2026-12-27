@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SettingsFixedCost } from './settings-load'
-import { checkedLines, dayText, filing, groupCosts, importedText, money, settingsVerdict, txnState, whenText, whole } from './settings-view'
+import { checkedLines, dayText, filing, groupCosts, importedText, money, settingsDue, txnState, whenText, whole } from './settings-view'
 
 const TODAY = '2026-12-24'
 const seed = (month: string) => ({ month })
@@ -23,32 +23,23 @@ describe('filing', () => {
   })
 })
 
-describe('settingsVerdict', () => {
+describe('settingsDue', () => {
   const late = filing([seed('2026-10')], TODAY), filed = filing([seed('2026-11')], TODAY)
-  it('leads with a late return and says the rest is fine', () => {
-    expect(settingsVerdict({ gst: late, bankOn: TODAY, vf, txn: vf, today: TODAY })).toEqual({
-      title: 'November’s GST isn’t marked filed.', sub: 'If you’ve filed it, enter the credit left. The other two are up to date.', due: ['gst'],
-    })
-  })
-  it('has nothing to do when all three are current', () => {
-    expect(settingsVerdict({ gst: filed, bankOn: '2026-12-17', vf, txn: vf, today: TODAY })).toEqual({ title: 'Nothing to update.', sub: 'Next is December’s GST return, due 20 January.', due: [] })
+  it('names a late return, and nothing when all three are current', () => {
+    expect(settingsDue({ gst: late, bankOn: TODAY, vf, txn: vf, today: TODAY })).toEqual(['gst'])
+    expect(settingsDue({ gst: filed, bankOn: '2026-12-17', vf, txn: vf, today: TODAY })).toEqual([])
   })
   it('ranks a return not due yet after data that is already wrong', () => {
-    const v = settingsVerdict({ gst: filing([seed('2026-10')], '2026-12-05'), bankOn: '2026-11-20', vf: { stale: true, phrase: 'was last imported 4 days ago' }, txn: vf, today: '2026-12-05' })
-    expect(v.due).toEqual(['vf', 'bank', 'gst'])
-    expect(v.title).toBe('The vFulfill shipments data was last imported 4 days ago.')
-    expect(v.sub).toContain('After that: the bank balance and November’s GST return.')
+    expect(settingsDue({ gst: filing([seed('2026-10')], '2026-12-05'), bankOn: '2026-11-20', vf: { stale: true }, txn: vf, today: '2026-12-05' })).toEqual(['vf', 'bank', 'gst'])
   })
-  it('never says nothing to update while the transactions are old, failed or missing', () => {
+  it('asks for the files while the transactions are old, failed or missing', () => {
     const run = (finishedAt: string, saved = true) => txnState({ source: 'vf_transactions', finishedAt, ok: false, saved }, TODAY, 2)
-    const title = (txn: ReturnType<typeof run>) => settingsVerdict({ gst: filed, bankOn: TODAY, vf, txn, today: TODAY }).title
-    expect(title(run('2026-12-22T06:00:00Z'))).toBe('Nothing to update.')
-    expect(title(run('2026-12-21T06:00:00Z'))).toBe('The vFulfill transactions data was last imported 3 days ago.')
-    expect(title(run('2026-12-24T01:00:00Z', false))).toBe('The vFulfill transactions data didn’t import last time.')
-    expect(title(txnState(null, TODAY, 2))).toBe('The vFulfill transactions data has never been imported.')
+    const due = (txn: ReturnType<typeof run>) => settingsDue({ gst: filed, bankOn: TODAY, vf, txn, today: TODAY })
+    expect(due(run('2026-12-22T06:00:00Z'))).toEqual([])
+    for (const x of [run('2026-12-21T06:00:00Z'), run('2026-12-24T01:00:00Z', false), txnState(null, TODAY, 2)]) expect(due(x)).toEqual(['vf'])
   })
   it('asks for a first balance and a first return', () => {
-    expect(settingsVerdict({ gst: filing([], TODAY), bankOn: null, vf, txn: vf, today: TODAY }).due).toEqual(['gst', 'bank'])
+    expect(settingsDue({ gst: filing([], TODAY), bankOn: null, vf, txn: vf, today: TODAY })).toEqual(['gst', 'bank'])
   })
 })
 

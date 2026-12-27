@@ -2,17 +2,18 @@ import { AlertTriangle, ChevronRight, Package } from 'lucide-react'
 import Image from 'next/image'
 import { assignCampaign, deleteCogs, saveCogs, saveStage } from '@/app/settings/actions'
 import { breaksEven } from '@/lib/calculator'
-import { fmtX, inr, MIN_SAMPLE, pct, type OrderSplit, type ProductStats } from '@/lib/metrics'
+import { fmtX, inr, pct, type OrderSplit, type ProductStats } from '@/lib/metrics'
 import Link from 'next/link'
 import { versionLabel, type Family } from '@/lib/products'
 import { FIRST_COST_FROM, STAGE_LABEL, STAGES } from '@/lib/settings'
-import { beforeStock, unshipped } from '@/lib/stages'
+import { beforeStock } from '@/lib/stages'
 import type { SettingsProduct } from '@/lib/settings-load'
 import type { Listing } from '@/lib/shopify/catalog'
 import type { Campaign, Product } from '@/lib/types'
 import { Signed, tone } from './bits'
-import { CallChip, codShareLabel } from './Home'
+import { codShareLabel } from './Home'
 import { SettingsForm } from './SettingsForm'
+import { Info } from './Tile'
 
 /** One product with everything its card shows. `setup` null: the form data could not be read. */
 export type ProductItem = ProductStats & { listing: Listing | null; setup: SettingsProduct | null; unitsPerDay: number; /** Its store's Meta has never synced: no ad data, not no ads. */ metaOff: boolean }
@@ -23,9 +24,8 @@ const label = 'flex min-w-0 flex-col gap-1 text-xs text-ink-3 sm:text-[0.8125rem
 const day = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' })
 const rupees = (paise: number) => (paise / 100).toFixed(2).replace(/\.00$/, '')
 const adPerOrder = (s: ProductStats) => (s.orders > 0 ? s.spend / s.orders : 0)
-const perOrder = (s: ProductStats) => (s.orders > 0 ? s.contributionIfShipped / s.orders : 0)
 const money = (n: number) => `${n > 0 ? '+' : ''}${inr(n)}`
-const kept = (n: number) => `${inr(Math.abs(n))} ${n < 0 ? 'lost' : 'kept'} per order`
+const kept = (n: number) => `${inr(Math.abs(n))} ${n < 0 ? 'lost' : 'kept'}`
 
 const PARTS = [['notDelivered', 'Not delivered', '#33383e', 'Lost'], ['gst', 'GST', '#4d545c', 'GST'], ['goods', 'Product', '#6b737c', 'Product'], ['fees', 'Shipping, fees, returns', '#929aa3', 'Fees']] as const
 
@@ -49,10 +49,11 @@ function SplitBar({ s, split, scale, waiting }: { s: ProductStats; split: OrderS
   const cell = 'h-full shrink-0 border-r-2 border-raised'
   return (
     <div className="mt-2.5 sm:mt-3">
-      <p className="flex flex-wrap justify-between gap-x-3 text-xs leading-snug text-ink-3 sm:text-sm">
-        <span>{split.left > 0 ? <><b className="font-semibold text-good">{inr(split.left)}</b> left for ads of {inr(split.order)}</> : <b className="font-semibold text-bad">Nothing left for ads of {inr(split.order)}</b>}{s.spend > 0 && <>, ads cost <b className="font-semibold text-ink">{inr(ad)}</b></>}</span>
-        {s.spend > 0 && !waiting && <span className={`font-semibold ${net < 0 ? 'text-bad' : 'text-good'}`}>{kept(net)}{s.testOrders + s.noStockOrders > 0 ? ', if shipped' : ''}</span>}
-      </p>
+      <dl className="grid grid-cols-3 gap-x-2 sm:gap-x-4">
+        <Fig k="Avg order" v={inr(split.order)} />
+        <Fig k="Left for ads" v={inr(split.left)} cls={split.left > 0 ? 'text-good' : 'text-bad'} />
+        {s.spend > 0 && !waiting && <Fig k="Ads per order" v={inr(ad)} sub={`${kept(net)}${s.testOrders + s.noStockOrders > 0 ? ' if shipped' : ''}`} subCls={net < 0 ? 'text-bad' : 'text-good'} />}
+      </dl>
       <div aria-hidden className="mt-1.5 flex h-2 sm:h-3">
         {PARTS.map(([k, , c]) => <span key={k} className={cell} style={{ width: w(split[k]), background: c }} />)}
         <span className={`${cell} bg-lime`} style={{ width: w(split.left) }} />
@@ -97,10 +98,10 @@ const StageText = ({ p }: { p: Product }) => (
   <><span className={`font-semibold ${p.stage === 'live' ? 'text-good' : beforeStock(p.stage) ? 'text-warn' : 'text-ink-2'}`}>{STAGE_LABEL[p.stage]}</span>{p.indianSupplier ? ', Indian supplier' : p.liveSince ? `, ships from ${day(p.liveSince)}` : beforeStock(p.stage) ? ', no ship date' : ''}</>
 )
 
-/** The call, or what it is waiting for: with some of the store's ads in no product, any advice here could be wrong. */
-const Call = ({ s, waiting }: { s: ProductItem; waiting: boolean }) => (s.roas !== null && (waiting || s.ordersMissingCogs > 0)
-  ? <span className="inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-md bg-warn/10 px-2 text-xs font-semibold text-warn ring-1 ring-warn/40 sm:h-8 sm:rounded-lg sm:px-3 sm:text-sm">{waiting ? 'Assign ads first' : 'Add cost'}</span>
-  : <CallChip s={s} off={s.metaOff} compact />)
+/** Shown only when something is missing that would make this card's figures wrong. */
+const Gap = ({ s, waiting }: { s: ProductItem; waiting: boolean }) => (s.roas !== null && (waiting || s.ordersMissingCogs > 0)
+  ? <span className="inline-flex h-7 shrink-0 items-center whitespace-nowrap rounded-md bg-warn/10 px-2 text-xs font-semibold text-warn ring-1 ring-warn/40">{waiting ? 'Assign ads' : 'Add cost'}</span>
+  : null)
 
 function Version({ s, badge, scale, today, waiting }: { s: ProductItem; badge: string | null; scale: number; today: string; waiting: boolean }) {
   const p = s.product
@@ -114,34 +115,34 @@ function Version({ s, badge, scale, today, waiting }: { s: ProductItem; badge: s
         <div className="mb-2 flex items-center gap-2 sm:mb-3 sm:gap-3">
           <span className="flex h-6 min-w-6 items-center justify-center rounded-md bg-raised-2 px-1.5 text-xs font-bold text-ink sm:h-7 sm:min-w-7 sm:text-sm">{badge}</span>
           <p className="min-w-0 flex-1 text-xs leading-tight text-ink-3 sm:text-sm"><span className="font-semibold text-ink">{p.sku}</span><br /><StageText p={p} /></p>
-          <Call s={s} waiting={waiting} />
+          <Gap s={s} waiting={waiting} />
         </div>
       )}
       <dl className={`grid grid-cols-3 gap-x-2 gap-y-2 sm:gap-x-4 sm:gap-y-3 ${badge ? '' : 'lg:grid-cols-6'}`}>
-        <Fig k="ROAS" v={s.roas === null ? '–' : fmtX(s.roas)} cls={s.roas === null ? 'text-ink-3' : zone} sub={e === null ? 'needs a cost' : breaksEven(e) ? `needs ${fmtX(e.breakevenRoas)}` : 'never breaks even'} subCls={e === null ? 'text-warn' : undefined} />
+        <Fig k="ROAS" v={s.roas === null ? '–' : fmtX(s.roas)} cls={s.roas === null ? 'text-ink-3' : zone} sub={e === null ? 'No cost' : breaksEven(e) ? `Breakeven ${fmtX(e.breakevenRoas)}` : 'No breakeven'} subCls={e === null ? 'text-warn' : undefined} />
         <Fig k="Orders" v={s.orders} sub={codShareLabel(s)} />
-        <Fig k="Profit (est.)" v={waiting ? money(s.contribution) : <>{s.contribution > 0 && '+'}<Signed value={s.contribution} /></>} cls={waiting ? 'text-ink-2' : tone(s.contribution)} sub={waiting && s.testOrders + s.noStockOrders === 0 ? 'some ads missing' : s.testOrders + s.noStockOrders > 0 ? `${inr(s.contributionIfShipped)} if shipped` : 'after ads'} />
-        <Fig k="Ad spend" v={inr(s.spend)} sub="Meta" />
+        <Fig k="Profit" v={waiting ? money(s.contribution) : <>{s.contribution > 0 && '+'}<Signed value={s.contribution} /></>} cls={waiting ? 'text-ink-2' : tone(s.contribution)} sub={s.testOrders + s.noStockOrders > 0 ? `${inr(s.contributionIfShipped)} if shipped` : waiting ? 'some ads missing' : undefined} />
+        <Fig k="Ad spend" v={inr(s.spend)} />
         <Fig k="Stock" v={stock.v} cls={stock.low ? 'text-warn' : 'text-ink'} sub={stock.sub} subCls={stock.low ? 'text-warn' : undefined} />
-        <Fig k="Unit cost" v={p.cogs === null ? 'Add it' : inr(p.cogs)} cls={p.cogs === null ? 'text-warn' : 'text-ink'} sub="ex-GST" />
+        <Fig k="Unit cost" v={p.cogs === null ? 'Add it' : inr(p.cogs)} cls={p.cogs === null ? 'text-warn' : 'text-ink'} />
       </dl>
-      {s.split && p.cogs !== null && s.ordersMissingCogs === 0 && <SplitBar s={s} split={s.split} scale={scale} waiting={waiting} />}
-      {s.orders === 0 && s.spend > 0 && <p className="mt-2 text-xs text-bad sm:text-sm">{inr(s.spend)} spent, no orders</p>}
-      <Editor s={s} today={today} />
+      <Editor s={s} today={today} scale={scale} waiting={waiting} />
     </div>
   )
 }
 
-/** Cost, stage and ships-from date, edited where they matter. */
-function Editor({ s, today }: { s: ProductItem; today: string }) {
+/** One order's money, then cost, stage and ships-from date, edited where they matter. */
+function Editor({ s, today, scale, waiting }: { s: ProductItem; today: string; scale: number; waiting: boolean }) {
   const { setup, product: p } = s
-  if (!setup) return null
+  const split = s.split && p.cogs !== null && s.ordersMissingCogs === 0 ? s.split : null
+  if (!setup && !split) return null
   return (
     <details className="group mt-1 sm:mt-2">
-      <summary aria-label={`Edit ${p.sku}`} className="flex min-h-8 w-fit cursor-pointer list-none items-center gap-1.5 text-xs font-medium text-ink-2 hover:text-ink sm:text-sm [&::-webkit-details-marker]:hidden">
-        <ChevronRight className="size-3.5 transition-transform group-open:rotate-90" aria-hidden />Edit cost and stage
+      <summary aria-label={`Details of ${p.sku}`} className="flex min-h-10 w-fit cursor-pointer list-none items-center gap-1.5 text-xs font-medium text-ink-2 hover:text-ink sm:text-sm [&::-webkit-details-marker]:hidden">
+        <ChevronRight className="size-3.5 transition-transform group-open:rotate-90" aria-hidden />Details
       </summary>
-      <Forms s={s} setup={setup} today={today} />
+      {split && <div className="mb-4"><SplitBar s={s} split={split} scale={scale} waiting={waiting} /><div className="mt-2"><SplitKey /></div></div>}
+      {setup && <Forms s={s} setup={setup} today={today} />}
     </details>
   )
 }
@@ -168,7 +169,14 @@ function Forms({ s: { product: p }, setup, today }: { s: ProductItem; setup: Set
           <label className="flex min-h-9 w-fit cursor-pointer items-center gap-2 text-xs text-ink-2"><input name="india" type="checkbox" defaultChecked={setup.indianSupplier} className="size-4 accent-lime" />Indian supplier: test orders ship</label>
         </SettingsForm>
       </div>
-      <p className="mt-2.5 text-xs leading-snug text-ink-3">Without an Indian supplier, orders before “Ships from” are tests and earn ₹0. While out of stock, COD orders count as cancelled and prepaid as normal. A stage counts from the day you save it, a new cost from its date on. Change it in Shopify too, or the next sync puts Shopify’s back.{future.length > 0 && ` Already set: ${future.map((c) => `₹${rupees(c.cogsPaise)} from ${day(c.effectiveFrom)}`).join(', ')}.`}</p>
+      <div className="mt-2 flex items-center gap-1 text-xs text-ink-3">How stages count<Info name="How stages count">
+        <ul className="space-y-2">
+          <li>Orders before &ldquo;Ships from&rdquo; are tests and earn ₹0, unless an Indian supplier ships them.</li>
+          <li>Out of stock: COD counts as cancelled, prepaid as normal.</li>
+          <li>Change the cost in Shopify too, or the next sync puts Shopify&apos;s back.</li>
+        </ul>
+      </Info></div>
+      {future.length > 0 && <p className="text-xs text-ink-3">Already set: {future.map((c) => `₹${rupees(c.cogsPaise)} from ${day(c.effectiveFrom)}`).join(', ')}</p>}
       {setup.costs.length > 0 && (
         <details className="mt-1">
           <summary className="min-h-9 cursor-pointer py-2 text-xs text-ink-3 hover:text-ink">Cost history ({setup.costs.length})</summary>
@@ -204,21 +212,9 @@ export function CardFigures({ s, waiting }: { s: ProductItem; waiting: boolean }
         <p className="text-ink-2">{s.orders} {s.orders === 1 ? 'order' : 'orders'}{!waiting && !costMissing && !s.metaOff && <> · <span className={`font-semibold ${tone(s.contribution)}`}>{s.contribution > 0 && '+'}<Signed value={s.contribution} /></span></>}</p>
       )}
       {!waiting && !costMissing && !s.metaOff && s.testOrders + s.noStockOrders > 0 && <p>{money(s.contributionIfShipped)} if shipped</p>}
-      {idle ? null : costMissing ? <p className="text-warn">No cost</p> : waiting && s.spend > 0 ? <p className="text-warn">Assign ads first</p> : s.metaOff && s.orders > 0 ? <p className="text-warn">No ad data</p> : null}
+      {idle ? null : costMissing ? <p className="text-warn">No cost</p> : waiting && s.spend > 0 ? <p className="text-warn">Assign ads</p> : s.metaOff && s.orders > 0 ? <p className="text-warn">No ad data</p> : null}
     </>
   )
-}
-
-/** Which A/B version does better per order, and whether there are enough orders to say so. Null with nothing to compare. */
-export function abVerdict(f: Family<ProductStats>): string | null {
-  if (f.versions.length < 2) return null
-  const name = (s: ProductStats) => versionLabel(s.product.sku, f.original)
-  if (f.versions.some((s) => s.ordersMissingCogs > 0)) return 'Some orders have a line with no cost, so the versions can’t be compared fairly.'
-  const ran = f.versions.filter((s) => s.orders > 0 && s.spend > 0).sort((a, b) => perOrder(b) - perOrder(a))
-  if (ran.length < 2) return 'Only one version has both ads and orders, so there is nothing to compare yet.'
-  const thin = ran.filter((s) => s.orders < MIN_SAMPLE)
-  const lead = `${name(ran[0])} is ahead: ${kept(perOrder(ran[0]))}, against ${ran.slice(1).map((s) => `${kept(perOrder(s)).replace(' per order', '')} on ${name(s)}`).join(' and ')}.`
-  return thin.length === 0 ? lead : `${lead} Too early to call: ${thin.map((s) => `${name(s)} has ${s.orders} ${s.orders === 1 ? 'order' : 'orders'}`).join(', ')}.`
 }
 
 /** `waiting`: a real share of this store's ad spend is tied to no product yet. */
@@ -238,9 +234,8 @@ export function FamilyCard({ f, scale, storeName, today, waiting = false }: { f:
             ? <p className="mt-0.5 text-xs leading-tight text-ink-2 sm:text-sm">{sum('orders')} orders · {inr(sum('spend'))} ads{!waiting && <> · <span className={`font-semibold ${tone(total)}`}>{total > 0 && '+'}<Signed value={total} /></span></>}</p>
             : <p className="mt-0.5 text-xs leading-tight text-ink-3 sm:text-sm"><StageText p={first.product} /></p>}
         </div>
-        {!ab && <Call s={first} waiting={waiting} />}
+        {!ab && <Gap s={first} waiting={waiting} />}
       </div>
-      {ab && <p className="mt-2 max-w-[80ch] text-xs leading-snug text-ink-2 sm:mt-3 sm:text-sm">{waiting ? `Some of ${storeName}’s ads belong to no product yet, so the versions can’t be compared fairly.` : abVerdict(f)}</p>}
       <div className={`mt-2.5 sm:mt-4 ${ab ? 'grid gap-2 sm:gap-3 lg:grid-cols-2' : ''}`}>
         {f.versions.map((s) => <Version key={s.product.sku} s={s} badge={ab ? versionLabel(s.product.sku, f.original) : null} scale={scale} today={today} waiting={waiting} />)}
       </div>
@@ -257,7 +252,7 @@ export function Unmatched({ campaigns, products, storeName }: { campaigns: (Camp
         <div key={c.id} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5">
           <div className="flex min-w-0 flex-1 basis-72 gap-2.5">
             <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warn" aria-hidden />
-            <p className="min-w-0 text-xs leading-snug text-ink-3 sm:text-sm"><b className="font-semibold text-ink">{inr(c.spend)} of {storeName(c.storeId)}’s ads belong to no product.</b> “{c.name}” leads to no product page, so it is left out below. Which product is it for?</p>
+            <p className="min-w-0 text-xs leading-snug text-ink-3 sm:text-sm"><b className="font-semibold text-ink">{inr(c.spend)} of {storeName(c.storeId)} ads have no product</b><br />{c.name}</p>
           </div>
           <SettingsForm action={assignCampaign} submit="Assign" className="flex items-center gap-2 max-sm:pl-[1.625rem]">
             <input type="hidden" name="campaign" value={c.id} />
@@ -313,31 +308,4 @@ export function QuietList({ items, storeName, today }: { items: ProductItem[]; s
       )}
     </>
   )
-}
-
-const WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine']
-const word = (n: number) => WORDS[n] ?? String(n)
-
-/**
- * The page's one sentence: how many products with ads pay for them, versions of one product counted together. Test
- * orders are judged as if they shipped, and it says so; a missing cost withholds the verdict, as it only flatters profit.
- */
-export function productsVerdict(fams: Family<ProductStats>[], metaMissing = false, uncosted: string[] = []): string {
-  const withAds = fams.filter((f) => f.versions.some((s) => s.spend > 0))
-  if (withAds.some((f) => f.versions.some((s) => s.ordersMissingCogs > 0))) return `${uncosted.length > 0 ? `No cost for ${uncosted.join(', ')}` : 'Some orders have no product cost'}: add it before you judge these.`
-  const line = countLine(withAds, metaMissing)
-  const versions = withAds.flatMap((f) => f.versions)
-  if (!versions.some((s) => s.testOrders + s.noStockOrders > 0)) return line
-  const which = unshipped(versions)
-  return `${line} ${which === 'test orders' ? 'Tests' : which.charAt(0).toUpperCase() + which.slice(1)} count as if they shipped.`
-}
-
-function countLine(withAds: Family<ProductStats>[], metaMissing: boolean): string {
-  const judged = withAds.map((f) => f.versions.reduce((t, s) => t + s.contributionIfShipped, 0) >= 0)
-  const n = judged.length, ok = judged.filter(Boolean).length
-  if (n === 0) return metaMissing ? 'No ad data: Meta is not connected for some stores.' : 'No product had ads in this period.'
-  if (n === 1) return ok ? 'The one product with ads is paying for them.' : 'The one product with ads isn’t paying for them yet.'
-  if (ok === n) return `All ${word(n).toLowerCase()} products with ads are paying for them.`
-  if (ok === 0) return `None of the ${word(n).toLowerCase()} products with ads is paying for them yet.`
-  return `${word(ok)} of ${word(n).toLowerCase()} products ${ok === 1 ? 'is paying for its' : 'are paying for their'} ads.`
 }

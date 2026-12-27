@@ -6,7 +6,6 @@ import { filterOrders, type OrderView } from '@/lib/orders'
 import type { SyncStatus } from '@/lib/types'
 import { rateSourceNote, vfState } from './bits'
 import { CashCard } from './CashCard'
-import { missingCostLead, testNote, verdict } from './Home'
 import { OrdersPanel, type OrderFilters } from './OrdersParts'
 
 const name = (id: string) => id.charAt(0).toUpperCase() + id.slice(1)
@@ -46,33 +45,6 @@ describe('rateSourceNote', () => {
   })
 })
 
-describe('verdict with stopped ads', () => {
-  const stores = createMetrics(MOCK).portfolio(createMetrics(MOCK).resolvePeriod('7d')).stores
-    .map((s) => ({ ...s, spend: 100, contribution: 500, contributionIfShipped: 500, ordersMissingCogs: 0 }))
-  it('names a store with only test orders as a test, judged as if they shipped', () => {
-    const test = stores.map((s) => (s.store.id === 'selnova' ? { ...s, orders: 17, testOrders: 17, contribution: -900 } : s))
-    expect(verdict(test, () => false)).toBe('The Selnova test would cover ad spend if test orders shipped. Kaiven and Oorvia are paying for themselves.')
-    const mixed = stores.map((s) => ({ ...s, orders: 20, testOrders: s.store.id === 'selnova' ? 5 : 0, contribution: s.store.id === 'selnova' ? -1 : 500 }))
-    expect(verdict(mixed.filter((s) => s.store.id === 'selnova'), () => false)).toBe('Selnova would cover ad spend if test orders shipped.')
-    const short = mixed.filter((s) => s.store.id === 'selnova').map((s) => ({ ...s, testOrders: 0, noStockOrders: 5 }))
-    expect(verdict(short, () => false)).toBe('Selnova would cover ad spend if out-of-stock orders shipped.')
-    expect(missingCostLead(test.filter((s) => s.store.id === 'selnova'))).toBe('Profit if shipped is overstated')
-    expect(missingCostLead(mixed)).toBe('Profit is overstated')
-    const failing = test.filter((s) => s.store.id === 'selnova').map((s) => ({ ...s, contributionIfShipped: -1 }))
-    expect(verdict(failing, () => false)).toBe('The Selnova test isn’t covering ad spend yet.')
-    expect(testNote(test)).toBe('Test orders earn ₹0, no stock yet: Selnova 17')
-    expect(testNote(stores)).toBeNull()
-  })
-  it('a store whose ads Meta stopped leads, and is not "paying for itself"', () => {
-    const v = verdict(stores, () => false, ['kaiven'])
-    expect(v).toMatch(/^Kaiven’s ads stopped\. /)
-    expect(v).toBe('Kaiven’s ads stopped. Oorvia and Selnova are paying for themselves.')
-  })
-  it('unchanged without a stop', () => {
-    expect(verdict(stores, () => false)).toMatch(/paying for themselves\.$/)
-  })
-})
-
 describe('Orders row status', () => {
   const filters: OrderFilters = { status: [], payment: [], hidden: {}, q: '', clearHref: '/orders' }
   const row = (noShipmentData: boolean): OrderView => ({
@@ -104,8 +76,8 @@ describe('Orders status filter', () => {
 describe('Cash COD note', () => {
   const stale = { stale: true, short: '83 days old', phrase: 'runs only to 2 Sept' }
   const cash = createMetrics({ ...MOCK, cash: { ...MOCK.cash!, codDue: 2798, codDueOrders: 2 } }).cash()
-  it('keeps the stale caveat when COD is due', () => {
-    const html = renderToStaticMarkup(<CashCard c={cash} vf={stale} />)
-    expect(html).toContain('2 delivered COD orders not remitted yet · the shipments data runs only to 2 Sept')
+  it('says, behind the info icon, when the data under it is old', () => {
+    expect(renderToStaticMarkup(<CashCard c={cash} vf={stale} />)).toContain('The vFulfill data runs only to 2 Sept')
+    expect(renderToStaticMarkup(<CashCard c={cash} />)).not.toContain('runs only to')
   })
 })

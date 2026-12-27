@@ -425,10 +425,12 @@ async function readAdAccountFunds(sb: Client, storeIds: string[]): Promise<AdAcc
 
 /** The newest orders only, for the live map: two small reads, no history. */
 /** The newest orders, optionally only those placed on IST dates from..to (inclusive, YYYY-MM-DD). */
-export async function loadRecentOrders(range?: { from: string; to: string }): Promise<RecentOrder[]> {
+export async function loadRecentOrders(range?: { from: string; to: string }, storeId?: string): Promise<RecentOrder[]> {
   const sb = await getClient()
   let q = sb.from('cc_orders').select('store_id, order_name, placed_at, payment, total_paise, primary_sku, city')
     .is('cancelled_at', null).eq('is_test', false)
+  // Before the limit: another store's orders must not crowd this one's out.
+  if (storeId) q = q.eq('store_id', storeId)
   if (range) q = q.gte('placed_at', `${range.from}T00:00:00+05:30`).lt('placed_at', `${addDays(range.to, 1)}T00:00:00+05:30`)
   const { data, error } = await q.order('placed_at', { ascending: false }).limit(RECENT_LIMIT)
   if (error) throw new Error(error.message)
@@ -519,7 +521,7 @@ export async function loadData(now = new Date(), historyDays = HISTORY_DAYS): Pr
     campaignHoursYesterday: campsYesterday.map(mapCampaignHour),
     resolved: resolved.map(mapResolvedDay),
     recentOrders: recent.map((r) => mapRecentOrder(r, products)),
-    cash, gst: null, ownerShareMonth: null,
+    cash, gst: null,
     fixedCostsRunRate: runRatePaise === null ? null : runRatePaise / 100,
     sync,
   }

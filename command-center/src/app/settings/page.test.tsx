@@ -44,8 +44,8 @@ const text = (h: string) => h.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ')
 describe('Settings', () => {
   it('leads with what is due, and shows every current value with no form open', async () => {
     const h = await html(), t = text(h)
-    expect(t).toContain('November’s GST isn’t marked filed.')
-    for (const s of ['₹1,709 entered today', 'Last imported today, 1:29 am. Some rows were skipped.', '₹1,994 a month, before GST', '₹2,65,000 owed to Lender', 'Nothing added', 'Sign out']) expect(t).toContain(s)
+    expect(t).toContain('November was due 20 Dec')
+    for (const s of ['₹1,709 entered today', 'Imported today, 1:29 am · some rows skipped', '₹1,994 a month', '₹2,65,000 owed to Lender', 'Nothing added', 'Sign out']) expect(t).toContain(s)
     expect(h).not.toMatch(/<input|<table/)
   })
   it('has one lime button, on the job that is due, and keeps the old link targets', async () => {

@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import type { DeliveryRow } from '@/lib/metrics'
-import { DeliveryTable } from './StoreView'
+import { DeliveryTable } from './DeliveryTable'
 
 const z = { delivered: 0, rto: 0 }
 const cells = (all: typeof z, cod: typeof z, prepaid: typeof z): DeliveryRow['cells'] =>
@@ -15,14 +15,14 @@ describe('DeliveryTable', () => {
     ]} />)
     expect(html).toContain('7 days')
     expect(html).toContain('All time')
-    expect(html).toContain('83.9%')
-    expect(html).toContain('558 closed')
-    expect(html).toContain('COD 76.6% · Prepaid 99.4%')
-    expect(html).toContain('COD 76.6% · Prepaid —') // 30 days: no prepaid closed
+    expect(html).toContain('84%')
+    expect(html).toContain('468 of 558')
+    expect(html).toContain('COD 77%, Prepaid 99%')
+    expect(html).toContain('COD 77%, Prepaid —') // 30 days: no prepaid closed
     expect(html).toContain('All Oorvia')
     expect(html).toContain('—')
   })
-  it('says so when nothing has closed', () => {
-    expect(renderToStaticMarkup(<DeliveryTable rows={[]} />)).toContain('No shipments closed yet.')
+  it('is not there when nothing has closed', () => {
+    expect(renderToStaticMarkup(<DeliveryTable rows={[]} />)).toBe('')
   })
 })

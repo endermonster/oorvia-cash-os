@@ -15,29 +15,34 @@ const pnl = computePnl({
 
 describe('PnlTable', () => {
   it('newest month first, marked to date, with net profit and the 50% share', () => {
-    const html = renderToStaticMarkup(<PnlTable pnl={pnl} store={null} storeName="All VXP" currentMonth="2026-11" />)
+    const html = renderToStaticMarkup(<PnlTable pnl={pnl} store={null} currentMonth="2026-11" />)
     expect(html.indexOf('Nov 2026')).toBeLessThan(html.indexOf('Oct 2026'))
-    expect(html).toContain('to date')
+    expect(html).toContain('so far')
     expect(html).toContain('₹1,000') // Oct revenue ex-GST
     expect(html).toContain('₹676') // Oct net: 1,000 − 300 − 23.60 checkout
     expect(html).toContain('₹338') // its 50%
     expect(html).toContain('Storage Charges: ₹20') // Nov shared cost note
   })
 
+  it('gross and net profit carry their share of net sales', () => {
+    const html = renderToStaticMarkup(<PnlTable pnl={pnl} store={null} currentMonth="2026-11" />)
+    expect(html).toContain('>70%<') // 1,000 − 300 product
+    expect(html).toContain('>68%<') // 676 net
+  })
+
   it('a store view says shared costs are left out, and shows warnings', () => {
-    const html = renderToStaticMarkup(<PnlTable pnl={{ ...pnl, warnings: ['3 orders counted delivered'] }} store="oorvia" storeName="Oorvia" currentMonth="2026-11" />)
-    expect(html).toContain('Monthly P&amp;L · Oorvia')
-    expect(html).toContain('All VXP view only')
-    expect(html).not.toContain('Shared costs this month')
+    const html = renderToStaticMarkup(<PnlTable pnl={{ ...pnl, warnings: ['3 orders counted delivered'] }} store="oorvia" currentMonth="2026-11" />)
+    expect(html).toContain('only in All VXP')
+    expect(html).not.toContain('Storage Charges')
     expect(html).toContain('3 orders counted delivered')
   })
 
-  describe('the "Per partner (50%)" sign', () => {
+  describe('the "Per partner" sign', () => {
     const withShare = (v: number) => ({ ...pnl, months: pnl.months.map((m) => ({ ...m, vxp: { ...m.vxp, ownerShare: v } })) })
-    /** The wide table's share cells: the row labelled "Per partner (50%)". */
+    /** The wide table's share cells: the row labelled "Per partner". */
     const cells = (v: number) => {
-      const html = renderToStaticMarkup(<PnlTable pnl={withShare(v)} store={null} storeName="All VXP" currentMonth="2026-11" />)
-      const row = html.slice(html.indexOf('Per partner (50%)'), html.indexOf('</tr>', html.indexOf('Per partner (50%)')))
+      const html = renderToStaticMarkup(<PnlTable pnl={withShare(v)} store={null} currentMonth="2026-11" />)
+      const row = html.slice(html.indexOf('Per partner'), html.indexOf('</tr>', html.indexOf('Per partner')))
       return [...row.matchAll(/<td class="([^"]*)">([^<]*)<\/td>/g)].map((x) => ({ cls: x[1], text: x[2] }))
     }
 

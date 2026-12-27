@@ -524,12 +524,11 @@ describe('cancelled orders', () => {
 })
 
 describe('sources not wired yet', () => {
-  const bare = createMetrics({ ...MOCK, cash: null, gst: null, ownerShareMonth: null })
+  const bare = createMetrics({ ...MOCK, cash: null, gst: null })
 
   it('return null instead of figures', () => {
     expect(bare.cash()).toBeNull()
     expect(bare.gst()).toBeNull()
-    expect(bare.ownerShare()).toBeNull()
   })
 
   it('skip the cash-low call', () => {
@@ -542,16 +541,6 @@ describe('sources not wired yet', () => {
 describe('Home figures from Money', () => {
   it('shows the GSTR-3B cash payable as owed', () => {
     expect(m.gst()).toEqual({ ...MOCK.gst, owed: MOCK.gst!.cash })
-  })
-
-  it('shows monthly P&L net and share directly, even without a fixed-cost run rate', () => {
-    const at = createMetrics({ ...MOCK, fixedCostsRunRate: null, ownerShareMonth: { month: '2026-11', net: -25042, share: -12521 } })
-    expect(at.ownerShare()).toEqual({ net: -25042, share: -12521 })
-  })
-
-  it('returns null when the P&L has a net but no share', () => {
-    const at = createMetrics({ ...MOCK, ownerShareMonth: { month: '2026-11', net: 500, share: null } })
-    expect(at.ownerShare()).toBeNull()
   })
 })
 

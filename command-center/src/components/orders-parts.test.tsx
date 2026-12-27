@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { OrderStats, OrderView } from '@/lib/orders'
 import { describe, expect, it } from 'vitest'
-import { OrdersPanel, OrdersVerdict, type MonthNav, type OrderFilters } from './OrdersParts'
+import { OrdersPanel, OrderTiles, type OrderFilters } from './OrdersParts'
 
 // What the page builds for store=kaiven, month=2026-10, status=rto, pay=cod, q=OV12.
 const filters: OrderFilters = {
@@ -38,14 +38,14 @@ describe('Orders panel filters', () => {
   })
 })
 
-const nav: MonthNav = { prev: { long: 'September', short: 'Sep', href: '/orders?month=2026-09' }, current: { long: 'October', short: 'Oct' }, next: null }
 const stats: OrderStats = { orders: 100, cancelled: 0, delivered: 10, rto: 0, inTransit: 90, notShipped: 0, rtoRate: 0, rtoShareOfAll: 0, bookedPaise: 0, rtoValuePaise: 0, rtoChargesPaise: 0 }
 
-describe('Orders verdict', () => {
-  it('says the delivery percentage is a share of resolved orders', () => {
-    const v = renderToStaticMarkup(<OrdersVerdict s={{ ...stats, rto: 2, rtoRate: 0.2, rtoShareOfAll: 0.02 }} context="c" monthName="October" short="Oct" nav={nav} vf={{ stale: false, short: 'today', phrase: 'was last imported today' }} />)
-    expect(v).toContain('80% of resolved delivered')
-    expect(v).toContain('of all orders')
+describe('Orders tiles', () => {
+  it('gives the delivered share of closed orders, and keeps orders without data out of Not shipped', () => {
+    const v = renderToStaticMarkup(<OrderTiles s={{ ...stats, rto: 2, rtoRate: 0.2, notShipped: 9 }} noData={4} how="how" />).replace(/<!-- -->/g, '')
+    expect(v).toContain('80% of closed')
+    expect(v).toMatch(/Not shipped<\/div><p[^>]*>5<\/p>/)
+    expect(v).toContain('4 without data')
   })
 })
 

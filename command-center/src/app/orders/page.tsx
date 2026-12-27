@@ -1,8 +1,8 @@
 import { Suspense } from 'react'
-import { MonthPill, OrderStatsRow, OrdersPanel, OrdersVerdict, RatesTable, type MonthNav, type OrderFilters } from '@/components/OrdersParts'
+import { MonthPill, OrdersPanel, OrderTiles, RatesTable, type MonthNav, type OrderFilters } from '@/components/OrdersParts'
 import { vfState } from '@/components/bits'
 import { Skeleton } from '@/components/Skeleton'
-import { TopBar } from '@/components/TopBar'
+import { pageFrame, TopBar } from '@/components/TopBar'
 import { getChrome } from '@/lib/data'
 import { istNow } from '@/lib/dates'
 import { readView } from '@/lib/nav'
@@ -89,41 +89,25 @@ async function Orders({ searchParams }: { searchParams: PageProps<'/orders'>['se
     q: filter.q,
     clearHref: filtered ? link({ status: null, pay: null, q: null }) : null,
   }
-  const message = (text: string | null) => (
-    <section className="glass flex flex-wrap items-center justify-between gap-3 px-5 py-4 text-ink-2">
-      <p>{text}</p>
-      <MonthPill nav={nav} />
-    </section>
-  )
-
   return (
     <>
       <TopBar tab="orders" view={{ ...view, keep: { path: '/orders', params: keep } }} d={d} />
-      <main className="mx-auto max-w-page space-y-3 px-3 pb-6 pt-3 sm:px-4">
-        {d.source !== 'supabase' ? (
-          message('Orders read real data only: set DATA_SOURCE=supabase.')
-        ) : error || !rows ? (
-          message(error)
+      <main className={`${pageFrame} space-y-2 pb-6 pt-2 sm:space-y-3 sm:pt-3`}>
+        <h1 className="sr-only">Orders, {monthLabel(month)}</h1>
+        <div className="flex justify-end"><MonthPill nav={nav} /></div>
+        {error || !rows ? (
+          <p className="glass px-5 py-4 text-ink-2">{error ?? 'Orders read real data only.'}</p>
         ) : (
           <>
-            <OrdersVerdict
-              s={orderStats(rows)} nav={nav} vf={vf} monthName={monthLabel(month)} short={monthShort(month)}
-              context={`Orders · ${monthLabel(month)} · ${view.store === 'all' ? 'All VXP' : storeName(view.store)}`}
-            />
-            <OrderStatsRow s={orderStats(rows)} noData={rows.filter((o) => o.noShipmentData).length} />
+            <OrderTiles s={orderStats(rows)} noData={rows.filter((o) => o.noShipmentData).length} how={(
+              <ul className="space-y-2">
+                <li>Orders placed in {monthLabel(month)}.</li>
+                <li>Delivery status is from vFulfill: its data {vf.phrase}. Orders it should have shipped but doesn&apos;t show read &ldquo;No shipment data&rdquo;.</li>
+              </ul>
+            )} />
             <OrdersPanel rows={shown} total={rows.length} filters={filters} storeName={storeName} />
-            <div className="space-y-3">
-              {view.store === 'all' ? (
-                <RatesTable title="Delivery rate by store" by="Store" rows={deliveryRates(rows, (o) => storeName(o.storeId))}
-                  note="Delivered ÷ (delivered + RTO) among this month's orders. Unknown payment counts in All only." />
-              ) : null}
-              <RatesTable title="Delivery rate by state" by="State" rows={deliveryRates(rows, (o) => o.state ?? 'Not known')}
-                note="Same measure, by ship-to state. Small counts swing: read the n under each rate." />
-            </div>
-            <p className="max-w-[80ch] px-1 text-xs text-ink-3">
-              Orders placed in {monthLabel(month)}. Delivery status comes from the vFulfill shipments export; the data {vf.phrase}.
-              An order vFulfill should have shipped by now but the data doesn&apos;t show reads &ldquo;No shipment data&rdquo;.
-            </p>
+            {view.store === 'all' && <RatesTable title="Delivery by store" by="Store" rows={deliveryRates(rows, (o) => storeName(o.storeId))} />}
+            <RatesTable title="Delivery by state" by="State" rows={deliveryRates(rows, (o) => o.state ?? 'Not known')} />
           </>
         )}
       </main>

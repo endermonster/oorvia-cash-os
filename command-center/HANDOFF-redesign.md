@@ -94,6 +94,9 @@ Removed: `src/components/IndiaMap.tsx`. `PaceChart.tsx` stays because StoreView 
 
 - Home's 365D and long custom ranges (added 2026-11-27) reach before the data starts: Meta spend is backfilled from 2026-01-01 but Oorvia's Shopify orders start in March 2026, so a range covering Jan–Feb counts spend with no matching orders (ROAS and profit read low). The cards say "no data for previous N days" when the comparison window is empty; marking a partly covered window needs a per-source coverage date from the backend.
 
+- Meta syncs once a day (`/api/cron/meta`, 06:00 IST) while orders arrive live, so today's profit reads high until someone presses Sync Meta. Home marks the Ad spend tile "N h old" after 2 h. A sync every hour or two would fix the number itself (seen 2026-12-27).
+- The Shopify age is the oldest store's last webhook, so a quiet store (Oorvia) makes it read "3 days ago" while Kaiven's orders arrive live (`mapSync`). The daily backfill its comment relies on does not seem to be running.
+
 ## Gotchas
 
 - Login gate: every page needs a session. For automated screenshots, a Chrome launched with `--remote-debugging-port` plus its own `--user-data-dir` needs the user to sign in once. Copied profiles lose the session (app-bound cookie encryption).
@@ -101,3 +104,7 @@ Removed: `src/components/IndiaMap.tsx`. `PaceChart.tsx` stays because StoreView 
 - Turbopack (via the `@tailwindcss/turbopack` loader) can keep serving an old `globals.css` after an edit, even across dev-server restarts. Fix: stop the server, delete `.next/dev`, start again. `.tsx` edits are not affected.
 - Only one `next dev` may run per folder (Next 16). Stopping the background shell leaves the node process on the port; kill it by port.
 - The impeccable decision and review pages (`serve-question`) closed unanswered twice. The AskUserQuestion fallback worked.
+
+## 2026-12-27: Home rebuilt around profit
+
+Home no longer reads the monthly P&L or the owner share (`home-load.ts` loads GST only); both live on Money. New in `metrics.ts`: `pnlEstimate`, `trend`, `alerts`.

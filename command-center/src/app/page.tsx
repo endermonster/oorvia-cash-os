@@ -1,6 +1,6 @@
+import { connection } from 'next/server'
 import { Suspense } from 'react'
 import { HomeView } from '@/components/Home'
-import { StoreView } from '@/components/StoreView'
 import { TopBar } from '@/components/TopBar'
 import { Skeleton } from '@/components/Skeleton'
 import { getData, getHomeData } from '@/lib/data'
@@ -17,6 +17,7 @@ export default function Page({ searchParams }: PageProps<'/'>) {
 }
 
 async function Dashboard({ searchParams }: { searchParams: PageProps<'/'>['searchParams'] }) {
+  await connection() // rendered per request: it reads the clock
   const params = await searchParams
   // The long ranges need more than the 70-day snapshot: read as many days as the period asked for needs
   // (a custom range validated first, so a short or unreadable one keeps the small read).
@@ -32,9 +33,7 @@ async function Dashboard({ searchParams }: { searchParams: PageProps<'/'>['searc
   return (
     <>
       <TopBar tab="home" view={view} d={d} />
-      {view.store === 'all'
-        ? <HomeView view={view} period={period} m={m} now={d.now} mock={d.source === 'mock'} />
-        : <StoreView id={view.store} view={view} period={period} m={m} orders={d.orders} />}
+      <HomeView view={view} period={period} m={m} now={d.now} mock={d.source === 'mock'} />
     </>
   )
 }

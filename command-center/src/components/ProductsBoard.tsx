@@ -129,7 +129,7 @@ export function ProductsBoard({ cards, today, canMove }: { cards: BoardCard[]; t
         {asking ? (
           <form className="flex flex-wrap items-center gap-x-3 gap-y-2" onSubmit={(e) => { e.preventDefault(); move(asking, 'live', String(new FormData(e.currentTarget).get('ships') ?? '')) }}>
             <label className="flex flex-wrap items-center gap-x-3 gap-y-1 text-ink-2">
-              <span>Which day do orders for <b className="font-semibold text-ink">{asking.sku}</b> start shipping? Earlier ones stay tests.</span>
+              <span><b className="font-semibold text-ink">{asking.sku}</b> ships from</span>
               <input key={asking.key} autoFocus name="ships" type="date" required defaultValue={today} className="glass-pill h-10 border-line-strong px-3 text-ink" />
             </label>
             <button type="submit" className="h-10 rounded-xl bg-lime px-4 font-semibold text-on-lime">Move to Live</button>

@@ -23,21 +23,15 @@ colors:
   cod: "#eceef0"
   map-dots: "#2c3035"
 typography:
-  verdict:
-    fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif"
-    fontSize: "clamp(1.6rem, 2.5vw, 2.4rem)"
-    fontWeight: 700
-    lineHeight: 1.12
-    letterSpacing: "-0.035em"
   hero-figure:
     fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif"
     fontSize: "clamp(2.5rem, 3.4vw, 3.25rem)"
     fontWeight: 600
     lineHeight: 1
     letterSpacing: "-0.04em"
-  overview-figure:
+  tile-figure:
     fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif"
-    fontSize: "1.75rem"
+    fontSize: "1.625rem"
     fontWeight: 600
     lineHeight: 1
     letterSpacing: "-0.03em"
@@ -52,10 +46,9 @@ typography:
     fontWeight: 600
   label:
     fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif"
-    fontSize: "0.6875rem"
-    fontWeight: 600
-    lineHeight: "1rem"
-    letterSpacing: "0.1em"
+    fontSize: "0.8125rem"
+    fontWeight: 400
+    lineHeight: "1.25rem"
 rounded:
   panel: "16px"
   tray: "12px"
@@ -92,19 +85,19 @@ Not "Money" (the user's personal finance app). The two share no tokens and this 
 
 **North Star: "Lime"** (chosen by the user 2026-11-27 from their own references; it replaced "India at Night", the Liquid Glass look, and the WebGL glass and city-light backdrop that went with it).
 
-Matte, not glass. A flat near-black ground, charcoal panels with a 1px edge, slightly lighter trays inside them, and no blur, shine or glow anywhere. One luminous lime (#b8f23a) is the only accent, and it is loudest as a **solid fill with black text**: the verdict block, the tab you are on, Sync now, the cell arrows, a Scale call, the revenue end tag. Everything else is greys.
+Matte, not glass. A flat near-black ground, charcoal panels with a 1px edge, slightly lighter trays inside them, and no blur, shine or glow anywhere. One luminous lime (#b8f23a) is the only accent, and it is loudest as a **solid fill with black text**: the tab you are on and a form's main button. Everything else is greys.
 
-Home's layout is unchanged from India at Night (overview strip, verdict strip, stores, Needs your call, chart, map with Latest orders, footer). The signature interaction is the **linked highlight** (below).
+Home was rebuilt on 2026-12-27 around the profit (below). The signature element is **Where the money goes**: the P&L as steps.
 
 ## Colors
 
 - **Neutrals:** `ground` page, `panel` panels, `raised` trays, `raised-2` selected pills and icon tiles, `line` / `line-strong` edges and rules, `ink` → `ink-4` text from primary to faint.
 - **Lime** (`lime`, also `good`, `revenue`, `prepaid`): the accent, gain (always with "+"), the revenue line, prepaid orders.
-- **Loss red** (`bad`): loss (with "−"), Cut or fix, the breakeven tick.
+- **Loss red** (`bad`): loss (with "−"), a ROAS under breakeven, the biggest cost in Where the money goes.
 - **Warn amber** (`warn`): stale data, missing costs, with an icon.
 - **COD white** (`cod`): COD orders. Prepaid is lime because it is money already in hand (user, 2026-11-27).
 - **Spend** (`spend`): a quiet light grey, dashed in charts.
-- Store colours (`oorvia`, `kaiven`, `selnova`) are no longer used on Home or in the store switcher: the dots repeated the name. Ads, Orders and Settings still show them until those tabs are redone.
+- Stores have no colours: the name is the identity.
 
 **The Zero Rule** and **the Never-Alone Rule** still hold: ₹0 is neither gain nor loss, and lime/red always travel with a sign, word, icon or tick.
 
@@ -116,27 +109,14 @@ Home's layout is unchanged from India at Night (overview strip, verdict strip, s
 - **Hatch** (`.hatch`): diagonal stripes for "nothing here" (No ads running).
 - Background: flat `ground` with a faint lime haze along the bottom edge. Nothing else.
 
-## Components (Home)
+## Components
 
-- **Overview strip:** one panel, four trays (revenue, orders, AOV, ad spend). Label with period and source, a lime arrow link to the tab behind it, the figure, the change in a small tinted chip, and a **square-cell column chart** (`SquareBars`): one column of stacked 5px squares per bucket, merged to at most 30 columns; revenue lime, the rest grey.
-- **Verdict strip:** the verdict on a solid lime block in black, a sentence about a store not paying its way reversed (lime on black). Projected profit and Resolved sit in trays beside it.
-- **Store rows:** trays, no store dot. ROAS on a segmented track with three zones: track faintly red below breakeven, white from breakeven to target, lime past target; the fill and figure take the zone's colour (red also when the store lost money this period). Breakeven tick red, target tick lime. Calls: Scale solid lime, Hold grey, Cut or fix red-tinted, Add cost amber, No ads outlined.
-- **Needs your call:** trays with a tinted icon tile.
-- **Revenue chart:** cumulative revenue (lime, faint fill) against cumulative spend (grey, dashed). End tags: revenue solid lime, spend grey.
-- **Live map:** India as a field of grey dots; orders as small squares, prepaid lime, COD white, sized by count. A new order pops with a square ring and a solid tag.
-- **Footer:** three trays (cash, GST, partner share) with icon tiles.
-
-## Linked highlight
-
-Hover anything that belongs to a store (its row, its map squares, its orders, its calls, its sentence in the verdict) and that store is traced across Home; everything else drops to about 20%. Click or tap a store row or a map square to pin it; the × in the Stores header or Esc releases it. While traced:
-
-- the overview shows the store's own figures, its share of VXP and its own columns;
-- the profit tray shows the store's estimated profit "of" VXP's;
-- the store's row gets a lime edge and the switcher outlines its name;
-- the chart greys VXP's lines and draws the store's revenue band and spend line;
-- the map rings the store's squares and fades the rest.
-
-Built in `LinkedHighlight.tsx`: server parts opt in with `data-s`, `data-hl-for` and `data-peek`; the map and chart read `useHighlight()`. A 140ms grace on leaving stops the page flashing back between rows.
+- **Tile** (`Tile.tsx`): label (13px, sentence case), number, at most one small line. Every page's figures use it. `Info` is the icon that opens the explanation, `Fold` a section that starts shut, `Pop` the panel behind both.
+- **Home:** net profit block (tinted lime or red, the largest thing on the page) beside six tiles; Where the money goes beside the trend; stores; orders, cash and GST tiles; latest orders and the map. One store is the same page without the store list and cash.
+- **Where the money goes** (`MoneyFlow.tsx`): revenue down to net profit, each cost starting where the last ended, the biggest in red. A line with a chevron opens to its stores. Percentages are of net sales. It must end on the headline profit (`pnl-estimate.test.ts`).
+- **Trend** (`TrendChart.tsx`): one measure at a time as columns (Profit, Revenue, Ads, Orders); weeks past 45 days, months past 120.
+- **Top bar:** one row. On phones, pickers for store and period and a labelled tab bar at the bottom. One control holds data freshness: amber when a source is behind.
+- **Money:** the P&L first, then cash, GST and loans, then the running total. On phones each month is a row that opens.
 
 ## Motion
 
@@ -145,11 +125,8 @@ Ease-out expo, transform and opacity only, all inside `prefers-reduced-motion: n
 ## Do's and Don'ts
 
 - **Do** keep lime for solid fills and meaning; never as a glow, gradient or decoration.
-- **Do** keep every number labelled with its period and source.
+- **Do** keep a label to one or two words.
+- **Don't** write sentences on a page, or tell him what to do.
 - **Don't** bring back blur, glass, shine or a picture behind the panels.
 - **Don't** colour stores; the name is the identity.
 - **Don't** reuse any token from "Money".
-
-## Not yet
-
-Ads, Orders and Money pick up the colours and matte panels but are not redesigned: they still show store dots and their own chip styles.

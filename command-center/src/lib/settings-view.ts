@@ -67,31 +67,14 @@ export function txnState(run: SettingsRun | null, today: string, staleAfter: num
 }
 
 export type RegularId = 'gst' | 'bank' | 'vf'
-export type Verdict = { title: string; sub: string; /** What needs him, most urgent first. */ due: RegularId[] }
-
-/** The headline: the most urgent of the three regular jobs, or that there is nothing to do. */
-export function settingsVerdict({ gst, bankOn, vf, txn, today }: { gst: Filing; bankOn: string | null; /** Shipments, then transactions. */ vf: { stale: boolean; phrase: string }; txn: { stale: boolean; phrase: string }; today: string }): Verdict {
-  const age = bankOn === null ? null : daysAgo(bankOn, today)
-  const jobs: { id: RegularId; title: string; sub: string; name: string }[] = []
+/** Which of the three regular jobs needs him, most urgent first. A GST return not due yet comes last. */
+export function settingsDue({ gst, bankOn, vf, txn, today }: { gst: Filing; bankOn: string | null; vf: { stale: boolean }; txn: { stale: boolean }; today: string }): RegularId[] {
   const t = gst.todo
-  const gstJob = t && {
-    id: 'gst' as const, name: `${monthText(t.month, today)}’s GST return`,
-    ...(gst.through === null ? { title: 'No GST return is marked filed yet.', sub: 'Enter the credit left after your last one.' }
-      : t.late ? { title: `${monthText(t.month, today)}’s GST isn’t marked filed.`, sub: 'If you’ve filed it, enter the credit left.' }
-      : { title: `${monthText(t.month, today)}’s GST return is due ${dayLong(t.due)}.`, sub: 'Once you’ve filed it, enter the credit left.' }),
-  }
   const urgent = t !== null && (t.late || gst.through === null)
-  if (gstJob && urgent) jobs.push(gstJob)
-  if (vf.stale) jobs.push({ id: 'vf', name: 'the vFulfill data', title: `The vFulfill shipments data ${vf.phrase}.`, sub: 'Export both files again and drop them in.' })
-  else if (txn.stale) jobs.push({ id: 'vf', name: 'the vFulfill transactions', title: `The vFulfill transactions data ${txn.phrase}.`, sub: 'Export that file again and drop it in.' })
-  if (age === null) jobs.push({ id: 'bank', name: 'the bank balance', title: 'No bank balance entered yet.', sub: 'Total cash leaves it out until you do.' })
-  else if (age > BANK_STALE_DAYS) jobs.push({ id: 'bank', name: 'the bank balance', title: `The bank balance is ${age} days old.`, sub: 'Enter today’s so total cash is right.' })
-  if (gstJob && !urgent) jobs.push(gstJob)
-
-  if (jobs.length === 0) return { title: 'Nothing to update.', sub: `Next is ${monthText(gst.next.month, today)}’s GST return, due ${dayLong(gst.next.due)}.`, due: [] }
-  const rest = jobs.slice(1).map((j) => j.name)
-  const tail = rest.length === 0 ? 'The other two are up to date.' : `After that: ${rest.join(' and ')}.`
-  return { title: jobs[0].title, sub: `${jobs[0].sub} ${tail}`, due: jobs.map((j) => j.id) }
+  const jobs: [RegularId, boolean][] = [
+    ['gst', urgent], ['vf', vf.stale || txn.stale], ['bank', bankOn === null || daysAgo(bankOn, today) > BANK_STALE_DAYS], ['gst', t !== null && !urgent],
+  ]
+  return jobs.filter(([, on]) => on).map(([id]) => id)
 }
 
 /** Running now (as the monthly run rate counts them), starting later, and over (ended, or a one-time cost already billed). */

@@ -13,6 +13,7 @@ import type { SettingsFixedCost } from '@/lib/settings-load'
 import { agoText, checkedLines, dayLong, dayText, groupCosts, money, monthText, whole, type Filing } from '@/lib/settings-view'
 import { vfFileKind } from '@/lib/vfulfill/detect'
 import { ActionButton, Choice, EditForm, Field, Money, More, plainBtn, primaryBtn, textBtn, useAction, type Saved } from './SettingsFields'
+import { Info } from './Tile'
 
 type Common = { today: string; onSaved: (s: Saved) => void; onCancel: () => void }
 const two = 'mt-5 grid gap-x-3 gap-y-5 sm:grid-cols-2'
@@ -87,7 +88,7 @@ export function GstEditor({ filing, expectedPaise, seeds, today, onSaved, onCanc
         onSaved={onSaved} onCancel={() => setFixing(null)}>
         {(_, read, bad) => (
           <>
-            <p className={`${hint} mb-5`}>Enter the credit that was left after filing {name}.</p>
+            <p className={`${hint} mb-5`}>Credit left after {name}</p>
             <input type="hidden" name="month" value={fixing.month} />
             {heads(bad)}
             {read}
@@ -114,25 +115,25 @@ export function GstEditor({ filing, expectedPaise, seeds, today, onSaved, onCanc
   if (!t) {
     return (
       <>
-        <p className={`${hint} mb-4`}>Next is {monthText(filing.next.month, today)}’s GSTR-3B, due {dayLong(filing.next.due)}.</p>
+        <p className={`${hint} mb-4`}>Next: {monthText(filing.next.month, today)}, due {dayLong(filing.next.due)}</p>
         {past}
         <button type="button" autoFocus className={`${textBtn} mt-2`} onClick={onCancel}>Close</button>
       </>
     )
   }
   const month = monthText(t.month, today)
-  const expects = expectedPaise === null ? '' : ` The app expects about ${money(expectedPaise)}.`
+  const expects = expectedPaise === null ? '' : ` Expected: about ${money(expectedPaise)}.`
   return (
     <>
       <EditForm action={saveGstCredit} submit={`Mark ${filing.through ? month : 'it'} filed`} money={['igst', 'cgst', 'sgst']} check={check}
         read={(v) => {
           const p = sum(v)
-          return p === null ? `The app adds these up.${expects}` : `Total ${money(p)}.${expects}`
+          return p === null ? expects.trim() : `Total ${money(p)}.${expects}`
         }}
         onSaved={onSaved} onCancel={onCancel}>
         {(_, read, bad) => (
           <>
-            <p className={`${hint} mb-5`}>{filing.through ? `Filed ${month}’s GSTR-3B? Copy` : 'Copy'} the credit left from the GST portal: Services, Ledgers, Electronic Credit Ledger.</p>
+            <div className={`${hint} mb-5 flex items-center gap-1`}>Credit left on the portal<Info name="Where to find it">GST portal: Services, Ledgers, Electronic Credit Ledger.</Info></div>
             {filing.through ? <input type="hidden" name="month" value={t.month} /> : <Field className="mb-5 max-w-60" label="Last month you filed" name="month" type="month" defaultValue={t.month} max={t.month} />}
             {heads(bad)}
             {read}
@@ -198,7 +199,7 @@ export function VfEditor({ skipped, onSaved, onCancel }: Pick<Common, 'onSaved' 
       <ul role="status">
         {files.shipments ? <li className={row}><Check aria-hidden className="mt-0.5 size-4.5 shrink-0 text-good" />Shipments file recognised</li> : null}
         {files.transactions ? <li className={row}><Check aria-hidden className="mt-0.5 size-4.5 shrink-0 text-good" />Transactions file recognised</li> : null}
-        <li className={row}><LoaderCircle aria-hidden className="mt-0.5 size-4.5 shrink-0 animate-spin motion-reduce:animate-none" /><span>{checked ? `Importing ${both(files)}` : `Checking against your orders`}. This can take up to a minute.</span></li>
+        <li className={row}><LoaderCircle aria-hidden className="mt-0.5 size-4.5 shrink-0 animate-spin motion-reduce:animate-none" /><span>{checked ? `Importing ${both(files)}` : 'Checking'}, up to a minute</span></li>
       </ul>
     )
   }
@@ -225,7 +226,7 @@ export function VfEditor({ skipped, onSaved, onCancel }: Pick<Common, 'onSaved' 
         onDrop={(e) => { e.preventDefault(); setOver(false); void take([...e.dataTransfer.files]) }}
         className={`flex flex-wrap items-center justify-between gap-4 rounded-xl border-[1.5px] border-dashed p-5 transition-colors ${over ? 'border-lime bg-raised' : 'border-[#3a3f45]'}`}
       >
-        <div className="min-w-0"><p className="font-semibold"><span className="max-sm:hidden">Drop your vFulfill files here</span><span className="sm:hidden">Your vFulfill files</span></p><p className="text-sm text-ink-3">Both together or just one. The app works out which is which.</p></div>
+        <div className="min-w-0"><p className="font-semibold"><span className="max-sm:hidden">Drop your vFulfill files here</span><span className="sm:hidden">Your vFulfill files</span></p></div>
         <label className="relative max-sm:w-full">
           <input type="file" multiple autoFocus accept=".csv,text/csv" className="peer absolute inset-0 size-full cursor-pointer opacity-0" aria-label="Choose vFulfill files"
             onChange={(e) => { const list = [...(e.target.files ?? [])]; e.target.value = ''; void take(list) }} />
@@ -233,12 +234,11 @@ export function VfEditor({ skipped, onSaved, onCancel }: Pick<Common, 'onSaved' 
         </label>
       </div>
       {fault ? <p role="alert" className="mt-3 text-sm text-bad">{fault}</p> : null}
-      {skipped.length ? <p className="mt-4 text-sm text-ink-2">Last time some {skipped.join(' and ')} rows were skipped. The check lists any problem before anything is saved.</p> : null}
+      {skipped.length ? <p className="mt-4 text-sm text-ink-2">Last time some {skipped.join(' and ')} rows were skipped</p> : null}
       <More label="Where do I download them?">
         <ul className="space-y-2 text-ink-2">
           <li><b className="font-semibold text-ink">Shipments:</b> in vFulfill, open Orders, then Shipments. Tick every store.</li>
           <li><b className="font-semibold text-ink">Transactions:</b> open Wallet, then Transaction Report.</li>
-          <li>Rows you already imported are safe to import again.</li>
         </ul>
       </More>
       <button type="button" className={`${textBtn} mt-1`} onClick={onCancel}>Cancel</button>
@@ -335,10 +335,10 @@ function CostDetail({ c, today, onClose, onSaved }: { c: SettingsFixedCost; toda
   const running = !once && c.startDate <= today && (c.endDate === null || c.endDate > today)
   return (
     <div className="pb-5 pt-1">
-      <p className="max-w-[65ch] text-sm leading-relaxed text-ink-2">{span}. {c.rcm ? 'Billed from abroad, so you pay the GST on it yourself.' : c.gstInclusive ? 'Amount includes GST.' : 'Amount is before GST.'}{c.note ? ` ${c.note}` : ''}</p>
+      <p className="max-w-[65ch] text-sm leading-relaxed text-ink-2">{[span, c.rcm ? 'billed from abroad' : c.gstInclusive ? 'includes GST' : 'before GST', c.note].filter(Boolean).join(' · ')}</p>
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1">
         {running ? <ActionButton action={endFixedCost} fields={{ ...id, end: today }} className={plainBtn} onSaved={onSaved}>Stop after today</ActionButton> : null}
-        <ActionButton action={deleteFixedCost} fields={id} onSaved={onSaved}>Added by mistake? Delete it</ActionButton>
+        <ActionButton action={deleteFixedCost} fields={id} onSaved={onSaved}>Delete</ActionButton>
       </div>
       {once ? null : (
         <More label={running && c.endDate === null ? 'Stop on another day' : 'Change the last day'}>
@@ -427,17 +427,20 @@ export function LoansEditor({ rows, loans, today, onSaved }: Omit<Common, 'onCan
         const settled = c.repaidPaise >= c.amountPaise
         return (
           <div key={c.id} className={i > 0 ? 'mt-5 border-t border-line pt-5' : ''}>
-            <p><b className="font-semibold">{c.name}</b> {c.kind === 'loan' ? 'lent' : 'put in'} {money(c.amountPaise)} on {dayText(c.receivedOn, today)}.</p>
-            <p className="max-w-[65ch] text-ink-2">
-              {settled ? 'Repaid in full.' : c.repaidPaise > 0 ? `${money(c.repaidPaise)} repaid.` : c.kind === 'loan' ? 'Nothing repaid yet.' : 'None of it returned.'}
-              {loan && !settled ? ` ${c.interestRate ? `${+(c.interestRate * 100).toFixed(2)}% interest a year, ${whole(loan.interest)} so far.` : 'No interest.'}` : ''}
-              {c.dueOn && !settled ? ` ${c.dueOn < today ? 'Was due' : 'Due'} ${dayText(c.dueOn, today)}.` : ''}
-              {c.note ? ` ${c.note}` : ''}
+            <p className="flex justify-between gap-4"><b className="font-semibold">{c.name}</b><span className="font-semibold tabular-nums">{money(c.amountPaise)}</span></p>
+            <p className="text-sm text-ink-3">
+              {[
+                c.kind === 'loan' ? 'Loan' : 'Partner', dayText(c.receivedOn, today),
+                settled ? 'repaid' : c.repaidPaise > 0 && `${money(c.repaidPaise)} repaid`,
+                loan && !settled && c.interestRate && `${+(c.interestRate * 100).toFixed(2)}% a year, ${whole(loan.interest)} so far`,
+                c.dueOn && !settled && `${c.dueOn < today ? 'was due' : 'due'} ${dayText(c.dueOn, today)}`,
+                c.note,
+              ].filter(Boolean).join(' · ')}
             </p>
             <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1">
               {settled ? null : <button type="button" className={plainBtn} onClick={() => setMode({ id: c.id, fix: false })}>Record a repayment</button>}
               {c.repaidPaise > 0 ? <button type="button" className={textBtn} onClick={() => setMode({ id: c.id, fix: true })}>Correct the total repaid</button> : null}
-              <ActionButton action={deleteCapital} fields={{ id: String(c.id) }} onSaved={onSaved}>Added by mistake? Delete it</ActionButton>
+              <ActionButton action={deleteCapital} fields={{ id: String(c.id) }} onSaved={onSaved}>Delete</ActionButton>
             </div>
           </div>
         )
@@ -480,7 +483,7 @@ export function OtherGstEditor({ entries, today, onSaved }: Omit<Common, 'onCanc
   const KIND = { itc: 'Bought', otc: 'Sold', rcm: 'Billed from abroad' } as const
   return (
     <>
-      <p className={`${hint} max-w-[65ch]`}>For GST the app can’t see by itself, such as packaging or equipment you bought. vFulfill, Meta, gateway fees and fixed costs already count.</p>
+      <div className={`${hint} flex items-center gap-1`}>GST from outside your stores<Info name="What goes here">Things like packaging or equipment. vFulfill, Meta, gateway fees and fixed costs already count.</Info></div>
       {entries.length ? (
         <ul className="mt-4">
           {entries.map((e) => (

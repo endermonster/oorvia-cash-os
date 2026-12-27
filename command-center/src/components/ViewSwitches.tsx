@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { ChevronDown } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { startTransition, useOptimistic, type ReactNode } from 'react'
 import { viewKey } from '@/lib/view-key'
@@ -17,7 +18,7 @@ function customHref(store: string, from: string, to: string) {
   q.set('period', 'custom'); q.set('from', from); q.set('to', to)
   return `/?${q}`
 }
-type Group = { label: string; items: SwitchItem[]; className: string; itemClass: string }
+type Group = { label: string; items: SwitchItem[]; itemClass: string }
 
 /** From the first switch on, panels show new figures at once instead of rising in (globals.css). */
 function markNavigated() {
@@ -52,15 +53,13 @@ export function ViewSwitches({ store, period, hrefs, stores, periods, custom }: 
   }
 
   const group = (g: Group, dim: 'store' | 'period', end?: ReactNode) => (
-    <div role="group" aria-label={g.label} data-pending={pending ? '' : undefined} className={g.className}>
+    <div role="group" aria-label={g.label} data-pending={pending ? '' : undefined} className="glass-pill hidden items-center gap-0.5 p-[3px] sm:flex">
       {g.items.map((it) => {
         // A period pick drops any pending custom dates; a store pick keeps them.
         const next: View = dim === 'period' ? { store: shown.store, period: it.id } : { ...shown, store: it.id }
         const on = shown[dim] === it.id
         return (
           <Link key={it.id} href={urlOf(next)} aria-current={on ? 'true' : undefined}
-            // The linked highlight on Home outlines the store being traced.
-            data-peek={dim === 'store' && it.id !== 'all' ? it.id : undefined}
             onClick={(e) => {
               // A new tab or window: the browser handles it. The choice already showing: nothing to load.
               if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
@@ -77,7 +76,29 @@ export function ViewSwitches({ store, period, hrefs, stores, periods, custom }: 
     </div>
   )
 
-  return <>{group(stores, 'store')}{periods && group(periods, 'period',
-    custom && <CustomRange store={shown.store} range={custom.range} min={custom.min} max={custom.max} itemClass={periods.itemClass}
-      onApply={(from, to) => go({ store: shown.store, period: 'custom', from, to })} />)}</>
+  /** Phones: the system's own picker, one tap for every choice. */
+  const select = (g: Group, dim: 'store' | 'period') => (
+    <span className="relative min-w-0 sm:hidden">
+      <select aria-label={g.label} value={shown[dim]} onChange={(e) => go(dim === 'period' ? { store: shown.store, period: e.target.value } : { ...shown, store: e.target.value })}
+        className="glass-pill h-10 w-full appearance-none truncate pl-3 pr-6 text-base font-medium text-ink [&_option]:bg-raised">
+        {g.items.map((it) => <option key={it.id} value={it.id}>{it.label}</option>)}
+        {dim === 'period' && shown.period === 'custom' && <option value="custom" disabled>Custom</option>}
+      </select>
+      <ChevronDown className="pointer-events-none absolute right-1.5 top-3 size-4 text-ink-3" aria-hidden />
+    </span>
+  )
+  const range = (compact: boolean) => custom && periods && (
+    <CustomRange store={shown.store} range={custom.range} min={custom.min} max={custom.max} itemClass={periods.itemClass} compact={compact}
+      onApply={(from, to) => go({ store: shown.store, period: 'custom', from, to })} />
+  )
+
+  return (
+    <>
+      {select(stores, 'store')}
+      {periods && select(periods, 'period')}
+      <span className="shrink-0 sm:hidden">{range(true)}</span>
+      {group(stores, 'store')}
+      {periods && group(periods, 'period', range(false))}
+    </>
+  )
 }

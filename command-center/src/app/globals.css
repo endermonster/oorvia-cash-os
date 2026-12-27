@@ -31,11 +31,6 @@
   --color-revenue: #b8f23a;
   --color-spend: #c3c7cc;
 
-  /* Store identity (still used off Home): small marks only. */
-  --color-oorvia: #e3a33a;
-  --color-kaiven: #9d8cff;
-  --color-selnova: #ef6aa0;
-
   /* Payment type: prepaid is the money already in hand, so it gets the lime. */
   --color-cod: #eceef0;
   --color-prepaid: #b8f23a;
@@ -70,11 +65,9 @@ input, textarea { caret-color: var(--color-lime); }
 a { text-underline-offset: 3px; text-decoration-color: rgb(184 242 58 / 0.5); }
 
 .label {
-  font-size: 0.6875rem;
-  line-height: 1rem;
-  font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+  font-weight: 400;
   color: var(--color-ink-3);
 }
 
@@ -131,20 +124,6 @@ a.glass-row:hover, .glass-row:has(a:hover) { border-color: #33383d; }
   .settings-in { animation: settings-in 240ms cubic-bezier(0.16, 1, 0.3, 1); }
   @keyframes settings-in { from { opacity: 0.2; transform: translateY(-6px); } }
 }
-
-/* Linked highlight (LinkedHighlight.tsx): one store lit across Home, everything else steps back. */
-html[data-hl] [data-s].hl-off { opacity: 0.22; }
-html[data-hl] .map-sq.hl-off { opacity: 0.12; }
-html[data-hl] .hl-total { opacity: 0.4; }
-html[data-hl] .glass-row.hl-on { border-color: rgb(184 242 58 / 0.55); }
-.store-row.hl-on { border-color: var(--color-lime) !important; background: #1c2016; }
-.map-sq { transition: opacity 220ms ease-out, transform 320ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 220ms ease-out; }
-.map-sq.hl-on { transform: scale(1.35); box-shadow: 0 0 0 2px var(--color-panel), 0 0 0 3.5px currentColor; }
-[data-peek].hl-peek { color: var(--color-ink); box-shadow: inset 0 0 0 1px var(--color-lime); }
-.vs { transition: opacity 220ms ease-out, box-shadow 220ms ease-out; border-radius: 6px; }
-html[data-hl] .vs.hl-off { opacity: 0.35; }
-html[data-hl] .vs.hl-on { box-shadow: 0 0 0 2px var(--color-on-lime); }
-@media (prefers-reduced-motion: reduce) { [data-s], .vs, .map-sq { transition: none; } }
 
 /* Store and period switches (SwitchGroup): the content dims while the new view loads (with motion allowed, after a
    beat so a fast switch does not flicker). Once you have switched, panels appear as they are: the rise-in is for the

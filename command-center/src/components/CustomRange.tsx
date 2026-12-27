@@ -11,8 +11,10 @@ const fmt = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-IN'
  * The popover sits in the top layer, so the period switch's scrolling pill cannot clip it; it opens under the pill.
  * `range`: the clamped range showing now, null when another period is on.
  */
-export function CustomRange({ store, range, min, max, itemClass, onApply }: {
+export function CustomRange({ store, range, min, max, itemClass, compact = false, onApply }: {
   store: string; range: { from: string; to: string } | null; min: string; max: string; itemClass: string
+  /** Phones: the calendar icon alone. */
+  compact?: boolean
   /** Takes over the navigation (ViewSwitches), so a store clicked before the range lands keeps it. */
   onApply?: (from: string, to: string) => void
 }) {
@@ -41,12 +43,13 @@ export function CustomRange({ store, range, min, max, itemClass, onApply }: {
   return (
     <>
       <button ref={btn} type="button" popoverTarget={id} onClick={place} aria-current={on ? 'true' : undefined}
-        className={`${itemClass} gap-1.5 ${on ? 'glass-pill-on font-semibold text-ink' : 'text-ink-2 hover:text-ink'}`}>
-        <CalendarRange className="size-3.5 shrink-0" aria-hidden />
-        {on ? (range.from === range.to ? fmt(range.from) : `${fmt(range.from)} – ${fmt(range.to)}`) : 'Custom'}
+        aria-label={compact ? 'Custom range' : undefined}
+        className={compact ? `glass-pill flex size-10 items-center justify-center ${on ? 'text-lime' : 'text-ink-2'}` : `${itemClass} gap-1.5 ${on ? 'glass-pill-on font-semibold text-ink' : 'text-ink-2 hover:text-ink'}`}>
+        <CalendarRange className={compact ? 'size-4' : 'size-3.5 shrink-0'} aria-hidden />
+        {compact ? null : on ? (range.from === range.to ? fmt(range.from) : `${fmt(range.from)} – ${fmt(range.to)}`) : 'Custom'}
       </button>
       <div ref={pop} id={id} popover="auto" aria-label="Custom range"
-        className="fixed inset-auto m-0 overflow-y-auto rounded-xl border border-line-strong bg-raised-2/95 p-4 text-sm text-ink shadow-[0_24px_50px_-20px_rgb(0_0_0/0.75)] backdrop-blur-md">
+        className="fixed inset-auto m-0 overflow-y-auto rounded-xl border border-line-strong bg-raised-2 p-4 text-sm text-ink shadow-[0_24px_50px_-20px_rgb(0_0_0/0.75)]">
         <Form key={range ? `${range.from}|${range.to}` : 'none'} action="/" className="space-y-3" onSubmit={(e) => {
           pop.current?.hidePopover()
           if (!onApply) return
@@ -60,17 +63,17 @@ export function CustomRange({ store, range, min, max, itemClass, onApply }: {
             <label className="space-y-1">
               <span className="label block">From</span>
               <input type="date" name="from" required min={min} max={max} defaultValue={range?.from ?? ''}
-                className="h-9 w-full rounded-lg bg-ground/60 px-2 text-ink ring-1 ring-line-strong [color-scheme:dark] focus:outline-none focus:ring-revenue" />
+                className="h-10 w-full rounded-lg bg-ground/60 px-2 text-ink ring-1 ring-line-strong [color-scheme:dark] focus:outline-none focus:ring-revenue" />
             </label>
             <label className="space-y-1">
               <span className="label block">To</span>
               <input type="date" name="to" required min={min} max={max} defaultValue={range?.to ?? max}
-                className="h-9 w-full rounded-lg bg-ground/60 px-2 text-ink ring-1 ring-line-strong [color-scheme:dark] focus:outline-none focus:ring-revenue" />
+                className="h-10 w-full rounded-lg bg-ground/60 px-2 text-ink ring-1 ring-line-strong [color-scheme:dark] focus:outline-none focus:ring-revenue" />
             </label>
           </div>
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-xs text-ink-3">Up to 365 days back</span>
-            <button type="submit" className="glass-pill-on h-9 rounded-lg px-4 font-semibold text-ink">Apply</button>
+          <div className="flex justify-end">
+            
+            <button type="submit" className="pill-lime h-10 rounded-lg px-5 font-semibold">Apply</button>
           </div>
         </Form>
       </div>

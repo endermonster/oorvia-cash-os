@@ -7,7 +7,7 @@ import { cityOnMap } from '@/lib/cities'
 import { INDIA_PATH, INDIA_VIEWBOX } from '@/lib/india-map'
 import { href, type ViewState } from '@/lib/nav'
 import type { RecentOrder, StoreId } from '@/lib/types'
-import { useHighlight } from './LinkedHighlight'
+import { Heading } from './Tile'
 
 const POLL_MS = 20_000
 const FRESH_MS = 7_000
@@ -20,20 +20,17 @@ const payWord = (p: RecentOrder['payment']) => (p === 'cod' ? 'COD' : p === 'pre
 const payBg = (p: RecentOrder['payment']) => (p === 'cod' ? 'bg-cod' : p === 'prepaid' ? 'bg-prepaid' : 'bg-ink-3')
 const ago = (m: number) => (m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.floor(m / 60)} h ago` : `${Math.floor(m / 1440)} d ago`)
 
-type MapPeriod = { from: string; to: string; short: string; endsToday: boolean }
-type Props = { initial: RecentOrder[]; stores: { id: StoreId; name: string }[]; serverNow: string; mock: boolean; view: ViewState; period: MapPeriod }
+type MapPeriod = { from: string; to: string; endsToday: boolean }
+type Props = { initial: RecentOrder[]; stores: { id: StoreId; name: string }[]; serverNow: string; mock: boolean; view: ViewState; period: MapPeriod; /** One store's page: only its orders. */ only: StoreId | null }
 
 /**
  * India with the period's newest orders lit at their cities. Every ~20 s it asks for them again; anything not seen
  * before pops in with a ripple and a label, and joins the list below. In mock mode, demo orders arrive on a timer.
  */
-export function LiveMap({ initial, stores, serverNow, mock, view, period }: Props) {
+export function LiveMap({ initial, stores, serverNow, mock, view, period, only }: Props) {
   const [orders, setOrders] = useState(initial)
   const [fresh, setFresh] = useState<Record<string, number>>({})
   const [elapsed, setElapsed] = useState(0)
-  // The traced store (linked highlight): these parts re-render on every poll, so they set their own classes from it.
-  const hl = useHighlight()
-  const hlClass = (ids: string[]) => (hl === null ? '' : ids.includes(hl) ? 'hl-on' : 'hl-off')
   const seen = useRef(new Set(initial.map((o) => o.id)))
   const mounted = useRef(0)
   const name = useMemo(() => Object.fromEntries(stores.map((s) => [s.id, s.name])) as Record<StoreId, string>, [stores])
@@ -75,13 +72,19 @@ export function LiveMap({ initial, stores, serverNow, mock, view, period }: Prop
         arrive([{ ...base, id: `demo-${++k}-${base.id}`, city, placedAt }])
       }, MOCK_EVERY_MS)
     } else {
-      const load = () => fetch(`/api/orders/live?from=${period.from}&to=${period.to}`, { cache: 'no-store' })
+      const load = (first = false) => fetch(`/api/orders/live?from=${period.from}&to=${period.to}${only ? `&store=${only}` : ''}`, { cache: 'no-store' })
         .then((r) => (r.ok ? r.json() : null))
-        .then((j: { orders: RecentOrder[] } | null) => { if (j) replace(j.orders) })
+        .then((j: { orders: RecentOrder[] } | null) => {
+          if (!j) return
+          // Older orders filling in are not arrivals: no ripple.
+          if (first) j.orders.forEach((o) => seen.current.add(o.id))
+          replace(j.orders)
+        })
         .catch(() => {})
-      // A range ending before today is not in the newest orders the page arrived with, and gets no new ones: read it once.
-      if (!period.endsToday) load()
-      else poll = setInterval(() => { if (document.visibilityState === 'visible') load() }, POLL_MS)
+      // The page arrives with the newest orders of every store together: a range ending before today is not in them,
+      // and one store's can be crowded out. Read those at once; only a period still running is asked for again.
+      if (!period.endsToday || only) load(true)
+      if (period.endsToday) poll = setInterval(() => { if (document.visibilityState === 'visible') load() }, POLL_MS)
     }
     // Drop the "fresh" mark once its animation and label are done.
     const sweep = setInterval(() => setFresh((prev) => {
@@ -90,37 +93,52 @@ export function LiveMap({ initial, stores, serverNow, mock, view, period }: Prop
       return keep.length === Object.keys(prev).length ? prev : Object.fromEntries(keep)
     }), 1000)
     return () => { clearInterval(tick); clearInterval(sweep); if (poll) clearInterval(poll); if (demo) clearInterval(demo) }
-  }, [initial, mock, serverNow, period.from, period.to, period.endsToday])
+  }, [initial, mock, serverNow, only, period.from, period.to, period.endsToday])
 
-  // One square per place (Delhi's districts share one): its size grows with orders, its colour is the newest order's
-  // payment. Each store's own count and newest order are kept too, so a traced store's squares show only its orders.
+  // One square per place (Delhi's districts share one): its size grows with orders, its colour is the newest order's payment.
   const cities = useMemo(() => {
-    type Tally = { n: number; newest: RecentOrder }
-    const m = new Map<string, Tally & { key: string; x: number; y: number; fresh: boolean; stores: StoreId[]; by: Partial<Record<StoreId, Tally>> }>()
+    const m = new Map<string, { key: string; x: number; y: number; n: number; newest: RecentOrder; fresh: boolean }>()
     for (const o of orders) {
       const at = cityOnMap(o.city)
       if (!at) continue
       const key = `${Math.round(at.x)},${Math.round(at.y)}`
       const c = m.get(key)
-      if (c) {
-        c.n++
-        if (fresh[o.id]) c.fresh = true
-        const s = c.by[o.storeId]
-        if (s) s.n++
-        else { c.stores.push(o.storeId); c.by[o.storeId] = { n: 1, newest: o } }
-      } else m.set(key, { key, x: at.x, y: at.y, n: 1, newest: o, fresh: !!fresh[o.id], stores: [o.storeId], by: { [o.storeId]: { n: 1, newest: o } } })
+      if (c) { c.n++; if (fresh[o.id]) c.fresh = true }
+      else m.set(key, { key, x: at.x, y: at.y, n: 1, newest: o, fresh: !!fresh[o.id] })
     }
     return [...m.values()].sort((a, b) => Number(a.fresh) - Number(b.fresh))
   }, [orders, fresh])
 
-  const labels = orders.filter((o) => fresh[o.id] && cityOnMap(o.city) && (hl === null || hl === o.storeId)).slice(0, 2)
+  const labels = orders.filter((o) => fresh[o.id] && cityOnMap(o.city)).slice(0, 2)
   const nowMs = Date.parse(serverNow) + elapsed
   const minutes = (iso: string) => Math.max(0, Math.round((nowMs - Date.parse(iso)) / 60000))
-  const unplaced = orders.filter((o) => !cityOnMap(o.city)).length
 
   return (
-    <>
-      <div className="relative mx-auto w-full max-w-[21rem]" style={{ aspectRatio: `${W} / ${H}` }}
+    <section aria-label="Orders" className="glass grid gap-x-6 gap-y-4 p-2 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+      <div className="min-w-0">
+        <Heading end={<Link href={href('/orders', view)} className="flex min-h-9 items-center gap-1 text-sm font-medium text-ink-2 hover:text-ink">All<ChevronRight className="size-3.5" aria-hidden /></Link>}>Latest orders</Heading>
+        {orders.length === 0 ? <p className="px-3 py-2 text-sm text-ink-3">No orders</p> : (
+          <ul className="space-y-1.5">
+            {orders.slice(0, 6).map((o) => (
+              <li key={o.id} className={fresh[o.id] ? 'map-row-in' : ''}>
+                <Link href={href('/orders', { ...view, store: o.storeId })} className="glass-row grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-3 py-2">
+                  <span aria-hidden className={`size-2 rounded-[2px] ${payBg(o.payment)}`} />
+                  <span className="min-w-0">
+                    <span className="block truncate text-[0.9375rem] font-medium">{o.product}</span>
+                    <span className="block truncate text-xs text-ink-3">{only ? '' : `${name[o.storeId] ?? o.storeId} · `}{o.city}</span>
+                  </span>
+                  <span className="whitespace-nowrap text-right tabular-nums">
+                    <span className="block text-[0.9375rem] font-semibold">{inr(o.value)}</span>
+                    <span className="block text-xs text-ink-3">{payWord(o.payment)} · {ago(minutes(o.placedAt))}</span>
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <div className="min-w-0 self-center pb-2">
+      <div className="relative mx-auto w-full max-w-[19rem]" style={{ aspectRatio: `${W} / ${H}` }}
         role="img" aria-label={`Map of India with the ${orders.length} newest orders at their cities`}>
         {/* The land is a field of grey dots, painted once on its own GPU layer: new squares and labels on top never
             repaint the 35 KB outline. */}
@@ -135,15 +153,14 @@ export function LiveMap({ initial, stores, serverNow, mock, view, period }: Prop
 
         {/* Squares are HTML so their pop is a compositor animation, never a repaint of the map. */}
         {cities.map((c) => {
-          // While a store is traced, its squares count and colour only its own orders.
-          const { n, newest } = (hl !== null && c.by[hl as StoreId]) || c
+          const { n, newest } = c
           const size = Math.min(18, 7 + Math.sqrt(n - 1) * 3.5)
           return (
             <span key={c.key} className="absolute -translate-x-1/2 -translate-y-1/2" style={{ left: `${(c.x / W) * 100}%`, top: `${(c.y / H) * 100}%` }}
               title={`${newest.city}: ${n} ${n === 1 ? 'order' : 'orders'}`}>
               {/* Corners scale with the square (as in the legend), so a 1-order square doesn't round into a dot. */}
-              <span data-s={c.stores.join(' ')}
-                className={`map-sq block cursor-pointer ${payBg(newest.payment)} ${newest.payment === 'cod' ? 'text-cod' : 'text-prepaid'} ${c.fresh ? 'map-pop' : ''} ${hlClass(c.stores)}`}
+              <span
+                className={`map-sq block ${payBg(newest.payment)} ${newest.payment === 'cod' ? 'text-cod' : 'text-prepaid'} ${c.fresh ? 'map-pop' : ''}`}
                 style={{ width: size, height: size, borderRadius: size / 4 }} />
               {c.fresh && <span aria-hidden className={`map-ring pointer-events-none absolute inset-0 ${newest.payment === 'cod' ? 'text-cod' : 'text-prepaid'}`} />}
             </span>
@@ -165,42 +182,12 @@ export function LiveMap({ initial, stores, serverNow, mock, view, period }: Prop
           )
         })}
       </div>
-      <p className="mt-2 px-3 text-center text-xs text-ink-3">
-        {orders.length >= 60 ? `Newest 60 orders in ${period.short}` : `${orders.length} ${orders.length === 1 ? 'order' : 'orders'} in ${period.short}`}
-        {' · '}{mock ? 'demo orders arrive every few seconds' : period.endsToday ? 'checks Shopify every 20 s' : 'past range'}
-        {unplaced > 0 && <> · {unplaced} without a known city</>}
-      </p>
-
-      <div className="mt-4 flex min-h-0 flex-1 flex-col">
-        <div className="flex items-center justify-between px-3">
-          <h3 className="text-lg font-bold">Latest orders</h3>
-          <Link href={href('/orders', view)} className="flex min-h-9 items-center gap-1 text-sm font-semibold text-ink-2 hover:text-ink">All orders<ChevronRight className="size-3.5" aria-hidden /></Link>
-        </div>
-        {orders.length === 0 ? (
-          <p className="px-2 pt-3 text-ink-3">No orders in {period.short}.</p>
-        ) : (
-          <ul className="mt-3 space-y-1.5">
-            {orders.slice(0, 4).map((o) => (
-              <li key={o.id} className={fresh[o.id] ? 'map-row-in' : ''}>
-                <Link href={href('/orders', { ...view, store: o.storeId })} data-s={o.storeId}
-                  className={`glass-row grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-start gap-2 px-3 py-2.5 ${hlClass([o.storeId])}`}>
-                  <span className="flex h-lh items-center"><span aria-hidden className={`size-2 rounded-[2px] ${payBg(o.payment)}`} /></span>
-                  <span className="wrap-anywhere">
-                    <span className="block font-semibold">{name[o.storeId] ?? o.storeId} · {o.city}</span>
-                    <span className="block text-sm text-ink-2">{o.product}</span>
-                  </span>
-                  <span className="whitespace-nowrap text-right tabular-nums">
-                    <span className="block text-sm font-semibold leading-6">{inr(o.value)}</span>
-                    <span className="block text-sm text-ink-2">{payWord(o.payment)} · {ago(minutes(o.placedAt))}</span>
-                  </span>
-                  <span className="-ml-1 flex h-lh items-center"><ChevronRight className="size-3.5 text-ink-3" aria-hidden /></span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        )}
+        <p className="mt-2 flex justify-center gap-4 text-xs text-ink-3">
+          <span className="flex items-center gap-1.5"><span aria-hidden className="size-2 rounded-[2px] bg-prepaid" />Prepaid</span>
+          <span className="flex items-center gap-1.5"><span aria-hidden className="size-2 rounded-[2px] bg-cod" />COD</span>
+        </p>
       </div>
-    </>
+    </section>
   )
 }
 
