@@ -46,7 +46,7 @@ Breakeven ROAS is computed per store from real costs, never typed in.
 - vFulfill data arrives by CSV import, not live; staleness must be visible.
 - Separate from the user's personal finance app ("Money"), and must never be visually confused with it. Only one number flows across: Vedaant's 50% profit share. Command Center's own "Money" tab keeps that name (confirmed 2026-11-20); the separation rule covers visual identity, not tab names.
 - Replaces Cash OS (the parent Oorvia-only app in this repo, confirmed 2026-11-20). Cash OS is legacy and gets retired once Command Center covers Oorvia; new product work goes here, not there.
-- Data arrival: Shopify live by HMAC-verified webhook plus a 60-day backfill; Meta once a day by Vercel Cron (00:30 UTC) plus a "Sync now" button; vFulfill shipments and transaction ledger by CSV import scripts; Oorvia history before the API window by Shopify CSV import; bank balance typed in by hand.
+- Data arrival: Shopify live by HMAC-verified webhook plus a 60-day backfill; Meta every 2 hours by Supabase pg_cron, once a day by Vercel Cron as a backup, plus a "Sync now" button; vFulfill shipments and transaction ledger by CSV import scripts; Oorvia history before the API window by Shopify CSV import; bank balance typed in by hand.
 
 ## Capabilities and Constraints
 

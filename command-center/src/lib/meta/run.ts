@@ -15,7 +15,7 @@ type StoreOutcome = { store: string; ok: boolean; error?: string; result?: MetaR
 /**
  * Syncs every store's Shopify products and costs, then its Meta spend, default window (the last 7 days plus today,
  * and hourly rows for today and yesterday), under one shared 50 s budget. Products go first, so a product launched
- * since the last run is set up before its ads are read. Orders arrive by webhook. Shared by the "Sync now" button and the daily cron; callers authenticate.
+ * since the last run is set up before its ads are read. Orders arrive by webhook. Shared by the "Sync now" button and the cron route; callers authenticate.
  *
  * Answers 200 with a per-store summary (a store with no readable account, or an account in the wrong currency or
  * time zone, is `ok: false` with its reasons in `result.skipped`), or 500 if a store's sync threw (network, missing

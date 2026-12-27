@@ -11,8 +11,8 @@ export const PUBLIC_PAGES = ['/login']
 
 /**
  * Machine endpoints that authenticate themselves, matched exactly. Shopify's webhook checks its HMAC
- * signature (src/app/api/webhooks/shopify/route.ts); the daily Meta cron checks CRON_SECRET
- * (src/app/api/cron/meta/route.ts); the funds check checks FUNDS_CRON_SECRET (src/app/api/cron/meta-funds/route.ts);
+ * signature (src/app/api/webhooks/shopify/route.ts); the Meta sync cron checks META_CRON_SECRET or
+ * CRON_SECRET (src/app/api/cron/meta/route.ts); the funds check checks FUNDS_CRON_SECRET (src/app/api/cron/meta-funds/route.ts);
  * the finance app's owner-share read checks OWNER_SHARE_SECRET
  * (src/app/api/owner-share/route.ts). Nothing else is exempt.
  */

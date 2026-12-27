@@ -6,7 +6,7 @@ import { syncAllStores } from '@/lib/meta/run'
 export const maxDuration = 60
 
 /**
- * Meta ad spend sync, run on demand by the "Sync now" button (the daily run is /api/cron/meta).
+ * Meta ad spend sync, run on demand by the "Sync now" button (the scheduled runs are /api/cron/meta).
  *
  * NOT PUBLIC. It spends Meta API quota and writes to the database: proxy.ts gates it, and it checks the session
  * itself too, so a matcher change cannot open it.
