@@ -50,10 +50,10 @@ describe('board', () => {
     expect(renderToStaticMarkup(<ProductsBoard cards={cards} today="2026-12-27" canMove />)).toContain('Show 2 more')
     expect(renderToStaticMarkup(<ProductsBoard cards={cards} today="2026-12-27" canMove={false} />)).not.toMatch(/Move|draggable="true"/)
   })
-  it('a card gives both profits when orders did not ship, and none without ad data', () => {
+  it('a card gives one profit, never the if-shipped one, and none without ad data', () => {
     const html = (over: Partial<ProductItem>) => renderToStaticMarkup(<CardFigures waiting={false} s={{ ...copy({ orders: 5, spend: 100, contribution: -100, contributionIfShipped: 500 }), listing: null, setup: null, unitsPerDay: 0, metaOff: false, ...over }} />)
-    expect(html({ testOrders: 5 })).toMatch(/100.*\+₹500 if shipped/)
-    expect(html({})).not.toContain('if shipped')
+    expect(html({ testOrders: 5 })).toContain('100')
+    expect(html({ testOrders: 5 })).not.toContain('500')
     expect(html({ metaOff: true })).toContain('No ad data')
     expect(html({ metaOff: true, testOrders: 5 })).not.toContain('₹')
   })

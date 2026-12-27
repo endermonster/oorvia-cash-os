@@ -121,7 +121,7 @@ function Version({ s, badge, scale, today, waiting }: { s: ProductItem; badge: s
       <dl className={`grid grid-cols-3 gap-x-2 gap-y-2 sm:gap-x-4 sm:gap-y-3 ${badge ? '' : 'lg:grid-cols-6'}`}>
         <Fig k="ROAS" v={s.roas === null ? '–' : fmtX(s.roas)} cls={s.roas === null ? 'text-ink-3' : zone} sub={e === null ? 'No cost' : breaksEven(e) ? `Breakeven ${fmtX(e.breakevenRoas)}` : 'No breakeven'} subCls={e === null ? 'text-warn' : undefined} />
         <Fig k="Orders" v={s.orders} sub={codShareLabel(s)} />
-        <Fig k="Profit" v={waiting ? money(s.contribution) : <>{s.contribution > 0 && '+'}<Signed value={s.contribution} /></>} cls={waiting ? 'text-ink-2' : tone(s.contribution)} sub={s.testOrders + s.noStockOrders > 0 ? `${inr(s.contributionIfShipped)} if shipped` : waiting ? 'some ads missing' : undefined} />
+        <Fig k="Profit" v={waiting ? money(s.contribution) : <>{s.contribution > 0 && '+'}<Signed value={s.contribution} /></>} cls={waiting ? 'text-ink-2' : tone(s.contribution)} sub={waiting ? 'some ads missing' : undefined} />
         <Fig k="Ad spend" v={inr(s.spend)} />
         <Fig k="Stock" v={stock.v} cls={stock.low ? 'text-warn' : 'text-ink'} sub={stock.sub} subCls={stock.low ? 'text-warn' : undefined} />
         <Fig k="Unit cost" v={p.cogs === null ? 'Add it' : inr(p.cogs)} cls={p.cogs === null ? 'text-warn' : 'text-ink'} />
@@ -141,6 +141,7 @@ function Editor({ s, today, scale, waiting }: { s: ProductItem; today: string; s
       <summary aria-label={`Details of ${p.sku}`} className="flex min-h-10 w-fit cursor-pointer list-none items-center gap-1.5 text-xs font-medium text-ink-2 hover:text-ink sm:text-sm [&::-webkit-details-marker]:hidden">
         <ChevronRight className="size-3.5 transition-transform group-open:rotate-90" aria-hidden />Details
       </summary>
+      {s.testOrders + s.noStockOrders > 0 && <p className="mb-3 text-sm text-ink-2">Profit if shipped <span className="font-semibold tabular-nums text-ink">{inr(s.contributionIfShipped)}</span></p>}
       {split && <div className="mb-4"><SplitBar s={s} split={split} scale={scale} waiting={waiting} /><div className="mt-2"><SplitKey /></div></div>}
       {setup && <Forms s={s} setup={setup} today={today} />}
     </details>
@@ -211,7 +212,6 @@ export function CardFigures({ s, waiting }: { s: ProductItem; waiting: boolean }
       {(s.orders > 0 || s.spend > 0) && (
         <p className="text-ink-2">{s.orders} {s.orders === 1 ? 'order' : 'orders'}{!waiting && !costMissing && !s.metaOff && <> · <span className={`font-semibold ${tone(s.contribution)}`}>{s.contribution > 0 && '+'}<Signed value={s.contribution} /></span></>}</p>
       )}
-      {!waiting && !costMissing && !s.metaOff && s.testOrders + s.noStockOrders > 0 && <p>{money(s.contributionIfShipped)} if shipped</p>}
       {idle ? null : costMissing ? <p className="text-warn">No cost</p> : waiting && s.spend > 0 ? <p className="text-warn">Assign ads</p> : s.metaOff && s.orders > 0 ? <p className="text-warn">No ad data</p> : null}
     </>
   )
